@@ -6,7 +6,13 @@ from typing import Literal
 
 import pytest
 
-from champions_coach.paste import PasteError, export_set, export_team, parse_team
+from champions_coach.paste import (
+    ExportNames,
+    PasteError,
+    export_set,
+    export_team,
+    parse_team,
+)
 from champions_coach.sp import ev_to_sp
 
 REG = "M-C"
@@ -277,7 +283,7 @@ def test_el_error_lleva_la_linea_en_el_texto() -> None:
 
 def test_export_set() -> None:
     miembro = parse_team(COMPLETO, regulation=REG).team.members[0]
-    assert export_set(miembro) == (
+    assert export_set(miembro, stats="ev") == (
         "Pelusa (fluttermane) (F) @ choicespecs\n"
         "Ability: protosynthesis\n"
         "Level: 50\n"
@@ -290,9 +296,30 @@ def test_export_set() -> None:
     )
 
 
-def test_export_en_sp() -> None:
+def test_export_por_defecto_son_stat_points_bajo_la_etiqueta_evs() -> None:
+    """Lo que escribe Showdown en Champions, comprobado en su propio codigo.
+
+    `usesStatPoints = format.includes('champions')` deja `supportsEVs` en
+    falso: tope 32 por stat, 66 en total, y viven en el campo `evs`.
+    """
     miembro = parse_team(CON_SP, regulation=REG).team.members[0]
-    assert "SPs: 32 HP / 2 Def / 32 SpD" in export_set(miembro, stats="sp")
+    salida = export_set(miembro)
+    assert "EVs: 32 HP / 2 Def / 32 SpD" in salida
+    assert "SPs:" not in salida, "esa etiqueta no la lee nadie"
+
+
+def test_la_conversion_a_ev_de_verdad_sigue_disponible() -> None:
+    """Para el servicio de calculo (RF-18), que si espera EVs de la saga."""
+    miembro = parse_team(CON_SP, regulation=REG).team.members[0]
+    assert "EVs: 252 HP / 12 Def / 252 SpD" in export_set(miembro, stats="ev")
+
+
+def test_la_conversion_a_ev_puede_pasarse_del_tope_de_la_saga() -> None:
+    """Y por eso no vale para pegar en Showdown: 66 SP no caben en 508 EVs."""
+    miembro = parse_team(CON_SP, regulation=REG).team.members[0]
+    linea = next(x for x in export_set(miembro, stats="ev").splitlines() if x.startswith("EVs:"))
+    total = sum(int(t.split()[0]) for t in linea.removeprefix("EVs:").split("/"))
+    assert total > 508, "el presupuesto de Champions no cabe en el de la saga"
 
 
 def test_export_omite_las_stats_a_cero() -> None:
@@ -314,3 +341,51 @@ def test_ida_y_vuelta(texto: str, stats: Literal["ev", "sp"]) -> None:
     original = parse_team(texto, regulation=REG).team
     ida_y_vuelta = parse_team(export_team(original, stats=stats), regulation=REG).team
     assert ida_y_vuelta == original
+
+
+# --- Nombres para mostrar (RF-02) -----------------------------------------
+
+
+def test_sin_nombres_se_escriben_los_identificadores() -> None:
+    miembro = parse_team(COMPLETO, regulation=REG).team.members[0]
+    assert "fluttermane" in export_set(miembro)
+
+
+def test_con_nombres_el_paste_es_legible() -> None:
+    """Con identificadores, VGC Multi Calc no importa nada. Probado a mano."""
+    nombres = ExportNames(
+        species={"fluttermane": "Flutter Mane"},
+        moves={"moonblast": "Moonblast", "icywind": "Icy Wind"},
+        items={"choicespecs": "Choice Specs"},
+        abilities={"protosynthesis": "Protosynthesis"},
+    )
+    salida = export_set(parse_team(COMPLETO, regulation=REG).team.members[0], names=nombres)
+    assert "Pelusa (Flutter Mane) (F) @ Choice Specs" in salida
+    assert "Ability: Protosynthesis" in salida
+    assert "- Icy Wind" in salida
+    assert "fluttermane" not in salida
+
+
+def test_lo_que_no_tenga_nombre_se_queda_con_su_id() -> None:
+    nombres = ExportNames(species={"fluttermane": "Flutter Mane"})
+    salida = export_set(parse_team(COMPLETO, regulation=REG).team.members[0], names=nombres)
+    assert "Flutter Mane" in salida
+    assert "choicespecs" in salida
+
+
+def test_la_ida_y_vuelta_aguanta_con_nombres() -> None:
+    """El paste bonito tiene que volver a parsearse igual."""
+    nombres = ExportNames(
+        species={"fluttermane": "Flutter Mane"},
+        moves={
+            "moonblast": "Moonblast",
+            "shadowball": "Shadow Ball",
+            "protect": "Protect",
+            "icywind": "Icy Wind",
+        },
+        items={"choicespecs": "Choice Specs"},
+        abilities={"protosynthesis": "Protosynthesis"},
+    )
+    original = parse_team(COMPLETO, regulation=REG).team
+    vuelta = parse_team(export_team(original, names=nombres), regulation=REG).team
+    assert vuelta == original

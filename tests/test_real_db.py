@@ -210,3 +210,14 @@ def test_los_nombres_de_smogon_si_vuelven_a_su_id() -> None:
     with MetaStats(DB) as stats:
         malos = [e for e in stats.all_entries() if to_id(e.name) != e.species_id]
     assert malos == []
+
+
+def test_los_nombres_para_mostrar_vienen_de_smogon(dex: SqliteDex) -> None:
+    """Para la Mega queremos `Charizard-Mega-Y`, no `Mega Charizard Y`.
+
+    El primero es el que entienden Showdown y VGC Multi Calc, y además
+    vuelve a su propio identificador.
+    """
+    nombres = dex.display_names("species")
+    assert nombres["charizardmegay"] == "Charizard-Mega-Y"
+    assert nombres["garchomp"] == "Garchomp"

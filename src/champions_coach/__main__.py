@@ -20,6 +20,7 @@ from champions_coach import __version__
 from champions_coach.agent.coach_tools import SYSTEM_PROMPT, build_registry
 from champions_coach.agent.loop import Agent, AgentLimits
 from champions_coach.agent.ollama import OllamaBackend
+from champions_coach.chat import ChatSession
 from champions_coach.config import ConfigError, load_config
 from champions_coach.db import DatabaseError, SqliteDex
 from champions_coach.legality import validate_team
@@ -36,6 +37,7 @@ from champions_coach.render import (
 from champions_coach.reports.meta import meta_report
 from champions_coach.reports.roles import role_report
 from champions_coach.reports.types import type_report
+from champions_coach.session import SessionState
 
 
 def _salida_utf8() -> None:
@@ -71,6 +73,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     analizar.add_argument("--top", type=int, default=15, help="cuántas amenazas mirar")
 
+    charla = sub.add_parser("chat", help="conversación sobre un equipo (RF-16)")
+    charla.add_argument(
+        "fichero",
+        nargs="?",
+        type=Path,
+        help="fichero con el paste; si no se pasa, se pide al arrancar",
+    )
+    charla.add_argument("--top", type=int, default=15)
+    charla.add_argument("-v", "--verbose", action="store_true")
+
     ask = sub.add_parser("ask", help="una pregunta al agente (RF-10)")
     ask.add_argument("pregunta", nargs="+")
     # Los valores por defecto salen de config.toml; estos flags solo lo pisan.
@@ -90,10 +102,93 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.comando == "analyze":
         return _analyze(args)
+    if args.comando == "chat":
+        return _chat(args)
     if args.comando == "ask":
         return _ask(args)
     parser.print_help()
     return 0
+
+
+# --- chat -----------------------------------------------------------------
+
+
+def _chat(args: argparse.Namespace) -> int:
+    try:
+        config = load_config(args.config)
+        regulacion = config.active_regulation()
+    except (ConfigError, RegulationFileError) as exc:
+        print(f"error de configuración: {exc}", file=sys.stderr)
+        return 2
+    try:
+        dex = SqliteDex(config.sqlite_path)
+    except DatabaseError as exc:
+        print(f"{exc}", file=sys.stderr)
+        return 2
+
+    modelo = config.agent.model
+    backend = OllamaBackend(
+        model=modelo,
+        host=config.agent.host,
+        timeout=config.agent.timeout,
+        think=config.agent.think,
+    )
+    if not backend.available() or modelo not in backend.models():
+        print(
+            f"Necesito Ollama con el modelo {modelo!r} para conversar.\n  ollama pull {modelo}",
+            file=sys.stderr,
+        )
+        dex.close()
+        return 2
+
+    try:
+        resultado = parse_team(_leer_paste(args.fichero), regulation=regulacion.id)
+    except PasteError as exc:
+        print(f"\nNo he podido leer el equipo:\n{exc}", file=sys.stderr)
+        dex.close()
+        return 1
+
+    stats = MetaStats(config.sqlite_path)
+    sesion = ChatSession(
+        SessionState(team=resultado.team, regulation=regulacion),
+        dex,
+        stats,
+        backend,
+        limits=AgentLimits(
+            max_iterations=config.agent.max_iterations,
+            max_json_retries=config.agent.max_json_retries,
+        ),
+        top=args.top,
+    )
+    try:
+        print(render_team(resultado.team))
+        for aviso in resultado.warnings:
+            print(f"  (aviso) {aviso}")
+        print(f"\n[{backend.name}] Escribe /ayuda para ver las órdenes, /salir para salir.\n")
+        _repl(sesion, verbose=args.verbose)
+    finally:
+        stats.close()
+        dex.close()
+    return 0
+
+
+def _repl(sesion: ChatSession, *, verbose: bool) -> None:
+    while True:
+        try:
+            entrada = input("> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+        if entrada.lower() in ("/salir", "/exit", "/quit"):
+            return
+        if not entrada:
+            continue
+        respuesta = sesion.handle(entrada)
+        if verbose and sesion.last_result is not None:
+            traza = sesion.last_result.trace()
+            if traza:
+                print(traza)
+        print(f"\n{respuesta}\n")
 
 
 # --- analyze --------------------------------------------------------------

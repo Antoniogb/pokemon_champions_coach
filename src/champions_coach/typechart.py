@@ -13,6 +13,7 @@ modifica nada, que es lo correcto para la inmensa mayoría.
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Final
 
 TYPES: Final[tuple[str, ...]] = (
@@ -56,6 +57,14 @@ TYPE_NAMES_ES: Final[dict[str, str]] = {
     "steel": "Acero",
     "fairy": "Hada",
 }
+
+_ES_TO_ID: Final[dict[str, str]] = {
+    "".join(
+        c for c in unicodedata.normalize("NFKD", nombre.lower()) if c.isascii() and c.isalnum()
+    ): identificador
+    for identificador, nombre in TYPE_NAMES_ES.items()
+}
+"""Nombre en español normalizado -> identificador. Para `resolve_type`."""
 
 # atacante -> defensor -> multiplicador. Lo que no aparece es x1.
 CHART: Final[dict[str, dict[str, float]]] = {
@@ -229,6 +238,29 @@ class UnknownTypeError(ValueError):
     def __init__(self, type_: str) -> None:
         super().__init__(f"Tipo desconocido: {type_!r}")
         self.type = type_
+
+
+def resolve_type(name: str) -> str | None:
+    """Identificador de un tipo a partir de su nombre en inglés o en español.
+
+    RNF-11 pide aceptar las dos cosas, y hacía falta de verdad: el agente
+    llamó a `find_candidates` con `"agua"` y `"volador"` y se llevó tres
+    "tipo desconocido" seguidos. Es lo natural cuando se le pide responder en
+    español — el error era mío por pedírselo y luego no aceptarlo.
+
+    >>> resolve_type("Agua"), resolve_type("water"), resolve_type("Eléctrico")
+    ('water', 'water', 'electric')
+    >>> resolve_type("luz") is None
+    True
+    """
+    clave = "".join(
+        c
+        for c in unicodedata.normalize("NFKD", name.strip().lower())
+        if c.isascii() and c.isalnum()
+    )
+    if clave in CHART:
+        return clave
+    return _ES_TO_ID.get(clave)
 
 
 def effectiveness(attacking: str, defending: tuple[str, ...], ability: str | None = None) -> float:

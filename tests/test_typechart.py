@@ -11,6 +11,7 @@ from champions_coach.typechart import (
     TYPES,
     UnknownTypeError,
     effectiveness,
+    resolve_type,
 )
 
 VALORES_VALIDOS = {0.0, 0.5, 1.0, 2.0}
@@ -109,3 +110,24 @@ def test_una_habilidad_que_no_toca_tipos_no_hace_nada() -> None:
 
 def test_habilidad_nula() -> None:
     assert effectiveness("ice", ("dragon",), ability=None) == 2.0
+
+
+# --- Nombres en espanol (RNF-11) ------------------------------------------
+
+
+def test_resolve_type_en_los_dos_idiomas() -> None:
+    assert resolve_type("water") == "water"
+    assert resolve_type("Agua") == "water"
+    assert resolve_type("  ELÉCTRICO ") == "electric"
+    assert resolve_type("Psíquico") == "psychic"
+    assert resolve_type("Dragón") == "dragon"
+
+
+def test_todos_los_nombres_en_espanol_resuelven() -> None:
+    for identificador, nombre in TYPE_NAMES_ES.items():
+        assert resolve_type(nombre) == identificador
+
+
+def test_un_tipo_que_no_existe() -> None:
+    assert resolve_type("luz") is None
+    assert resolve_type("") is None

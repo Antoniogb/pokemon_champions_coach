@@ -108,6 +108,42 @@ class SqliteDex:
             }
         return self._names
 
+    def display_names(self, table: str) -> dict[str, str]:
+        """identificador -> nombre para mostrar, de una tabla.
+
+        Para las especies se prefiere el nombre que usa Smogon (el de la
+        tabla `usage`) sobre el del dataset: `Charizard-Mega-Y` en vez de
+        `Mega Charizard Y`. El primero vuelve a su propio identificador y el
+        segundo no, y además es el que entienden las herramientas de fuera.
+        """
+        if table not in self.TABLES:
+            raise DatabaseError(f"tabla desconocida: {table!r}")
+        nombres = {
+            str(fila[0]): str(fila[1])
+            for fila in self._conn.execute(f"SELECT id, name FROM {table}")
+        }
+        if table == "species":
+            nombres.update(
+                {
+                    str(fila[0]): str(fila[1])
+                    for fila in self._conn.execute("SELECT species_id, name FROM usage")
+                }
+            )
+        return nombres
+
+    def move_learn_counts(self) -> dict[str, int]:
+        """Cuántas especies legales aprenden cada movimiento.
+
+        Sirve para saber qué movimientos son universales: Protección no
+        distingue a nadie porque la aprende casi todo el roster.
+        """
+        return {
+            str(fila[0]): int(fila[1])
+            for fila in self._conn.execute(
+                "SELECT move_id, COUNT(*) FROM learnsets GROUP BY move_id"
+            )
+        }
+
     def type_chart(self) -> dict[str, dict[str, float]]:
         """La tabla de efectividades tal y como la trae el dataset."""
         chart: dict[str, dict[str, float]] = {}

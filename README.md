@@ -46,7 +46,26 @@ uv run python -m champions_coach.ingest.pull --no-usage   # solo el roster
 ollama pull qwen3:8b
 ```
 
-### 3. Preguntar
+### 3. Usarlo
+
+Analizar un equipo, sin modelo de por medio (instantáneo):
+
+```bash
+uv run python -m champions_coach analyze examples/equipo-meta.txt
+```
+
+Conversar sobre un equipo:
+
+```bash
+uv run python -m champions_coach chat examples/equipo-meta.txt
+```
+
+Dentro: `/informe` recalcula, `/equipo` enseña el equipo, `/aplicar` aplica el
+cambio pendiente. Y en lenguaje normal: *¿y si cambio el miembro 1 por
+Pelipper?* lo comprueba sin aplicarlo, *aplícalo* pide confirmación, y
+*explícame por qué* responde sin usar herramientas.
+
+Una pregunta suelta:
 
 ```bash
 uv run python -m champions_coach ask "¿qué objetos se le ven a Sneasler?" --verbose

@@ -11,8 +11,9 @@ diferencia entre "no hay problemas" y "no lo he mirado".
 from __future__ import annotations
 
 from champions_coach.legality import LegalityReport
-from champions_coach.meta import Tier
+from champions_coach.meta import TIER_NAMES_ES, Tier
 from champions_coach.models import Team
+from champions_coach.report import TeamReport
 from champions_coach.reports.meta import MetaReport
 from champions_coach.reports.roles import RoleReport
 from champions_coach.reports.types import TypeReport
@@ -136,6 +137,82 @@ def render_meta(informe: MetaReport, team: Team) -> str:
         lineas.append("  Tienes respuesta para todo el top analizado.")
     lineas.extend(_pendientes(informe.unchecked))
     return "\n".join(lineas)
+
+
+def build_context(
+    team: Team,
+    legalidad: LegalityReport,
+    tipos: TypeReport,
+    roles: RoleReport,
+    meta: MetaReport,
+) -> str:
+    """Los informes de código, en texto, para dárselos al LLM. RF-11.
+
+    Es **el mismo texto que ve una persona**. Tiene su gracia: si el informe
+    previo es tan confuso que el modelo no lo entiende, probablemente a ti
+    tampoco te servía, y se arregla una sola vez para los dos.
+
+    El LLM recibe esto ya calculado y no vuelve a tocar los números: solo
+    tiene que ordenar, elegir y explicar.
+    """
+    return "\n".join(
+        [
+            render_team(team),
+            render_legality(legalidad),
+            render_types(tipos),
+            render_roles(roles),
+            render_meta(meta, team),
+        ]
+    )
+
+
+def render_markdown(informe: TeamReport) -> str:
+    """El informe del agente en markdown. RF-11.
+
+    **No añade nada.** Cada línea sale de un campo del `TeamReport`: si el
+    modelo no lo dijo, aquí no aparece. Lo único que pone de su parte son los
+    encabezados y las etiquetas fijas, y por eso hay un test que comprueba que
+    todo el texto variable del markdown está en el JSON.
+    """
+    partes = ["## Resumen", "", informe.summary]
+
+    if informe.strengths:
+        partes += ["", "## Puntos fuertes", ""]
+        partes += [f"- {fuerte}" for fuerte in informe.strengths]
+
+    if informe.problems:
+        partes += ["", "## Problemas detectados"]
+        for numero, problema in enumerate(informe.problems, start=1):
+            partes += [
+                "",
+                f"### {numero}. {problema.title}",
+                "",
+                f"**Gravedad:** {problema.severity.value}",
+                "",
+                problema.why,
+                "",
+                "**Opciones:**",
+                "",
+            ]
+            for letra, opcion in zip("ABC", problema.options, strict=False):
+                etiqueta = TIER_NAMES_ES[opcion.tier]
+                partes.append(f"- **{letra})** {opcion.change} — _{etiqueta}_")
+                partes.append(f"  {opcion.why}")
+                if opcion.tradeoff:
+                    partes.append(f"  A cambio: {opcion.tradeoff}")
+
+    if informe.set_adjustments:
+        partes += ["", "## Ajustes de sets", ""]
+        for ajuste in informe.set_adjustments:
+            partes.append(f"- **{ajuste.member}**: {ajuste.change} — {ajuste.why}")
+
+    partes += ["", "## Datos no disponibles", ""]
+    if informe.unavailable:
+        partes += [f"- {dato}" for dato in informe.unavailable]
+    else:
+        partes.append("Nada: todo lo que se afirma arriba está comprobado.")
+
+    return "\n".join(partes).strip() + "\n"
 
 
 def _pendientes(mensajes: tuple[str, ...]) -> list[str]:

@@ -21,7 +21,7 @@ moves_max = 4
 # Species Clause: no se puede repetir especie.
 species = true
 # Item Clause: no se puede repetir objeto.
-# PENDIENTE: confirmar que Champions la aplica; en VGC oficial sí.
+# Confirmado por Antonio, que juega el formato (14-11-2026).
 item = true
 
 [species]

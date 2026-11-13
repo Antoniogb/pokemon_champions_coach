@@ -25,7 +25,7 @@ la línea que falla. Nunca un traceback: el usuario está pegando texto a mano.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, Literal
 
 from pydantic import ValidationError
@@ -62,6 +62,41 @@ _IGNORED_KEYS: Final[frozenset[str]] = frozenset(
 )
 
 _GENDERS: Final[frozenset[str]] = frozenset({"M", "F", "N"})
+
+
+@dataclass(frozen=True, slots=True)
+class ExportNames:
+    """Nombres para mostrar, para que el paste lo entiendan otras herramientas.
+
+    > [!warning] Con identificadores, VGC Multi Calc no importa nada
+    > Probado el 14-11-2026. `incineroar @ sitrusberry` no hace **nada**: ni
+    > error ni aviso, se queda como estaba. Con `Incineroar @ Sitrus Berry`
+    > importa perfecto, SPs incluidos.
+    >
+    > Showdown sí normaliza, y por eso el criterio parecía cumplido mirando
+    > solo ahí. Son dos herramientas y solo una perdona.
+
+    Se construyen desde la BD (`SqliteDex.display_names`). Sin ellos se
+    escriben los identificadores, que es lo que había antes.
+    """
+
+    species: dict[str, str] = field(default_factory=dict)
+    moves: dict[str, str] = field(default_factory=dict)
+    items: dict[str, str] = field(default_factory=dict)
+    abilities: dict[str, str] = field(default_factory=dict)
+
+    def especie(self, identificador: str) -> str:
+        return self.species.get(identificador, identificador)
+
+    def movimiento(self, identificador: str) -> str:
+        return self.moves.get(identificador, identificador)
+
+    def objeto(self, identificador: str) -> str:
+        return self.items.get(identificador, identificador)
+
+    def habilidad(self, identificador: str) -> str:
+        return self.abilities.get(identificador, identificador)
+
 
 _NATURE_RE: Final = re.compile(r"^(?P<nature>[A-Za-zÁÉÍÓÚáéíóú]+)\s+Nature$", re.IGNORECASE)
 # El `(?![MFNmfn]\))` evita que "Garchomp (M)" se lea como mote "Garchomp" con
@@ -316,33 +351,58 @@ def parse_team(text: str, *, regulation: str) -> ParseResult:
 # --- Exportar -------------------------------------------------------------
 
 
-def export_set(conjunto: PokemonSet, *, stats: Literal["ev", "sp"] = "ev") -> str:
+def export_set(
+    conjunto: PokemonSet,
+    *,
+    stats: Literal["ev", "sp"] = "sp",
+    names: ExportNames | None = None,
+) -> str:
     """Devuelve el bloque de paste de un solo Pokémon. RF-02.
 
-    Por defecto escribe **EVs**, no SP, porque el criterio de RF-02 es que el
-    paste se pueda pegar en Showdown y en VGC Multi Calc, que no saben qué es
-    un Stat Point. Con ``stats="sp"`` se escribe en SP, que es lo que quieres
-    para guardar o para enseñárselo a una persona que juega a Champions.
+    > [!warning] En Champions, `EVs:` lleva **Stat Points**
+    > Comprobado en el código del teambuilder de Showdown (13-11-2026):
+    > `usesStatPoints = format.includes('champions')`, y con eso
+    > `supportsEVs` pasa a ser **falso**; el tope por stat es 32, el total 66
+    > y la etiqueta que enseña es "Points". Los Stat Points viven en el mismo
+    > campo `evs`, que es por lo que el paste los escribe bajo `EVs:`.
+    >
+    > Mi primera versión convertía a EVs de verdad y sacaba
+    > `EVs: 12 HP / 252 Atk / 252 Spe`: **516**, por encima del tope de 508 de
+    > la saga, y en Champions directamente ilegible — se leería como 516 Stat
+    > Points. Un paste roto que *parecía* correcto.
+
+    Por eso el valor por defecto es ``stats="sp"``: los números tal cual, bajo
+    la etiqueta `EVs:`, que es lo que Showdown escribe y lo único que su
+    importador reconoce.
+
+    ``stats="ev"`` convierte a EVs de verdad. Sirve para herramientas que
+    esperen el sistema de la saga principal (el servicio de cálculo de RF-18),
+    **no** para pegar en Showdown: el total puede pasar de 508.
 
     >>> from champions_coach.models import PokemonSet, StatTable
     >>> print(export_set(PokemonSet(species="garchomp", item="lifeorb",
     ...                             nature="adamant", sp=StatTable(atk=32))))
     garchomp @ lifeorb
     Level: 50
-    EVs: 252 Atk
+    EVs: 32 Atk
     Adamant Nature
+    >>> "252 Atk" in export_set(PokemonSet(species="garchomp",
+    ...                                    sp=StatTable(atk=32)), stats="ev")
+    True
     """
-    cabecera = conjunto.species
+    etiquetas = names or ExportNames()
+    especie = etiquetas.especie(conjunto.species)
+    cabecera = especie
     if conjunto.nickname:
-        cabecera = f"{conjunto.nickname} ({conjunto.species})"
+        cabecera = f"{conjunto.nickname} ({especie})"
     if conjunto.gender:
         cabecera += f" ({conjunto.gender})"
     if conjunto.item:
-        cabecera += f" @ {conjunto.item}"
+        cabecera += f" @ {etiquetas.objeto(conjunto.item)}"
 
     lineas = [cabecera]
     if conjunto.ability:
-        lineas.append(f"Ability: {conjunto.ability}")
+        lineas.append(f"Ability: {etiquetas.habilidad(conjunto.ability)}")
     lineas.append(f"Level: {conjunto.level}")
 
     trozos = [
@@ -351,13 +411,24 @@ def export_set(conjunto: PokemonSet, *, stats: Literal["ev", "sp"] = "ev") -> st
         if conjunto.sp[stat] > 0
     ]
     if trozos:
-        lineas.append(f"{'EVs' if stats == 'ev' else 'SPs'}: {' / '.join(trozos)}")
+        # Siempre `EVs:`, también con Stat Points: es la etiqueta que Showdown
+        # escribe y la única que su importador reconoce.
+        lineas.append(f"EVs: {' / '.join(trozos)}")
 
     lineas.append(f"{conjunto.nature.capitalize()} Nature")
-    lineas.extend(f"- {movimiento}" for movimiento in conjunto.moves)
+    lineas.extend(f"- {etiquetas.movimiento(m)}" for m in conjunto.moves)
     return "\n".join(lineas)
 
 
-def export_team(equipo: Team, *, stats: Literal["ev", "sp"] = "ev") -> str:
-    """Devuelve el paste completo de un equipo. RF-02."""
-    return "\n\n".join(export_set(miembro, stats=stats) for miembro in equipo.members)
+def export_team(
+    equipo: Team,
+    *,
+    stats: Literal["ev", "sp"] = "sp",
+    names: ExportNames | None = None,
+) -> str:
+    """Devuelve el paste completo de un equipo. RF-02.
+
+    Pásale `names` (de `SqliteDex.display_names`) para que el paste lleve
+    nombres para mostrar: sin ellos, VGC Multi Calc no importa nada.
+    """
+    return "\n\n".join(export_set(miembro, stats=stats, names=names) for miembro in equipo.members)
