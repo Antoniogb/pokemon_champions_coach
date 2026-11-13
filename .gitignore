@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+
+# Herramientas
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Datos generados por la ingesta (RF-09): se regeneran con `pull`
+data/*.sqlite
+data/*.sqlite-journal
+data/snapshots/
+
+# Trazas de ejecución (RF-17)
+traces/
+
+# Entorno
+.env
+
+# Editor / SO
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

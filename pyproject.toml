@@ -1,0 +1,48 @@
+[project]
+name = "champions-coach"
+version = "0.1.0"
+description = "Agente de IA para analizar y mejorar equipos de VGC dobles en Pokemon Champions"
+readme = "README.md"
+authors = [
+    { name = "Antonio Gómez Bravo", email = "37332070+Antoniogb@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.9",
+]
+
+[project.scripts]
+champions-coach = "champions_coach.__main__:main"
+champions-coach-pull = "champions_coach.ingest.pull:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+# --- Calidad de código (RNF-09) ---
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["src", "tests"]
+addopts = "--doctest-modules"
+# Los docstrings de `src` llevan ejemplos ejecutables: se comprueban con los tests
+# para que no se queden obsoletos (el LLM leerá esas docstrings — ver DoD).

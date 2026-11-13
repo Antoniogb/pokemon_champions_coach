@@ -1,0 +1,25 @@
+# Configuración de champions-coach.
+# Para cambiar de regulación basta con tocar `regulation` y tener el fichero
+# correspondiente en `regulations/` (RNF-05).
+
+regulation = "M-C"
+regulations_dir = "regulations"
+
+[data]
+# BD generada por el script `pull` (RF-09). En ejecución se abre en solo
+# lectura: el agente nunca escribe aquí ni sale a internet (RNF-07).
+sqlite = "data/champions.sqlite"
+
+[agent]
+# Cambiar de modelo se hace aquí, no en el código (RF-10, RNF-06).
+backend = "ollama"
+model = "qwen3:8b"
+host = "http://localhost:11434"
+timeout = 120.0
+# Razonamiento en voz alta de qwen3 y similares. Con `true`, una pregunta de
+# dos herramientas pasa de segundos a mas de diez minutos.
+think = false
+# Topes del bucle: sin ellos, un modelo pequeño puede pedir la misma
+# herramienta para siempre.
+max_iterations = 8
+max_json_retries = 3

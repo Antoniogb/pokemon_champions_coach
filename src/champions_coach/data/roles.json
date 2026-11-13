@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "_comment": [
+    "Vocabulario CERRADO de roles de VGC dobles (RF-07).",
+    "Identificadores estilo Showdown, COTEJADOS contra la BD de M-C el 13-11-2026.",
+    "Lo vigilan los tests de tests/test_real_db.py, que se saltan si no hay BD.",
+    "Se quitaron 14 entradas que existen en Pokemon pero NO en Champions:",
+    "  movimientos: bleakwindstorm, glaciate, burningbulwark, obstruct, silktrap, teleport",
+    "  objetos: lightclay, roomservice  (ningun rol se define hoy por un objeto)",
+    "  habilidades: stormdrain, deltastream, desolateland, orichalcumpulse,",
+    "               primordialsea, hadronengine, mistysurge  (legendarios/paradoja)",
+    "Al cambiar de regulacion hay que volver a pasar esos tests: lo que deje de",
+    "existir se queda sin detectar en silencio.",
+    "Un movimiento puede estar en varios roles a proposito: Viento Afin es",
+    "control de velocidad y tambien apoyo."
+  ],
+  "roles": {
+    "fake_out": {
+      "name_es": "Fake Out",
+      "description": "Hace retroceder al rival el primer turno. Gana tempo y corta setups.",
+      "moves": [
+        "fakeout"
+      ],
+      "abilities": [],
+      "items": []
+    },
+    "speed_control": {
+      "name_es": "Control de velocidad",
+      "description": "Decide quien se mueve antes, subiendo lo tuyo o bajando lo suyo.",
+      "moves": [
+        "tailwind",
+        "trickroom",
+        "icywind",
+        "electroweb",
+        "thunderwave",
+        "rocktomb",
+        "scaryface",
+        "stringshot",
+        "afteryou"
+      ],
+      "abilities": [],
+      "items": []
+    },
+    "redirection": {
+      "name_es": "Redireccion",
+      "description": "Atrae los ataques del rival para proteger al companero.",
+      "moves": [
+        "followme",
+        "ragepowder"
+      ],
+      "abilities": [
+        "lightningrod"
+      ],
+      "items": []
+    },
+    "intimidate": {
+      "name_es": "Intimidacion",
+      "description": "Baja el Ataque de los dos rivales al entrar.",
+      "moves": [],
+      "abilities": [
+        "intimidate"
+      ],
+      "items": []
+    },
+    "weather": {
+      "name_es": "Clima",
+      "description": "Pone o aprovecha un clima.",
+      "moves": [
+        "sunnyday",
+        "raindance",
+        "sandstorm",
+        "snowscape",
+        "chillyreception"
+      ],
+      "abilities": [
+        "drought",
+        "drizzle",
+        "sandstream",
+        "snowwarning"
+      ],
+      "items": []
+    },
+    "terrain": {
+      "name_es": "Campo",
+      "description": "Pone o aprovecha un campo.",
+      "moves": [
+        "grassyterrain",
+        "electricterrain",
+        "psychicterrain",
+        "mistyterrain"
+      ],
+      "abilities": [
+        "grassysurge",
+        "electricsurge",
+        "psychicsurge"
+      ],
+      "items": []
+    },
+    "protection": {
+      "name_es": "Proteccion",
+      "description": "Se protege un turno. En dobles es casi obligatorio.",
+      "moves": [
+        "protect",
+        "detect",
+        "spikyshield",
+        "banefulbunker",
+        "kingsshield"
+      ],
+      "abilities": [],
+      "items": []
+    },
+    "support": {
+      "name_es": "Apoyo",
+      "description": "Pantallas, curas y refuerzos para el companero.",
+      "moves": [
+        "helpinghand",
+        "reflect",
+        "lightscreen",
+        "auroraveil",
+        "wideguard",
+        "quickguard",
+        "healpulse",
+        "lifedew",
+        "pollenpuff",
+        "coaching",
+        "decorate",
+        "safeguard",
+        "tailwind"
+      ],
+      "abilities": [
+        "friendguard"
+      ],
+      "items": []
+    },
+    "pivot": {
+      "name_es": "Pivot",
+      "description": "Entra, hace algo y se va dejando a otro en mejor sitio.",
+      "moves": [
+        "uturn",
+        "voltswitch",
+        "flipturn",
+        "partingshot",
+        "batonpass",
+        "chillyreception"
+      ],
+      "abilities": [
+        "regenerator"
+      ],
+      "items": []
+    }
+  }
+}

@@ -1,0 +1,41 @@
+# Regulación M-C de Pokémon Champions (VGC dobles).
+#
+# Vigente hasta el 2 de diciembre de 2026. Para la siguiente, copia este
+# fichero con el nuevo id y cambia `regulation` en config.toml: no se toca
+# código (RNF-05).
+
+id = "M-C"
+name = "Regulación M-C"
+valid_until = 2026-12-02
+level = 50
+
+[limits]
+team_size_min = 1
+team_size_max = 6
+sp_total_max = 66
+sp_stat_max = 32
+moves_min = 1
+moves_max = 4
+
+[clauses]
+# Species Clause: no se puede repetir especie.
+species = true
+# Item Clause: no se puede repetir objeto.
+# PENDIENTE: confirmar que Champions la aplica; en VGC oficial sí.
+item = true
+
+[species]
+# "allowed" = `entries` es la lista blanca de lo que se puede usar.
+mode = "allowed"
+
+# PENDIENTE (RF-09): la lista real sale de pokemon-champions-data.
+# Mientras `loaded = false`, validate_team NO da las especies por buenas:
+# las reporta como "no comprobado". No pongas `loaded = true` hasta que
+# `entries` tenga el roster de verdad.
+loaded = false
+entries = []
+
+[items]
+# Objetos prohibidos por la regulación, si los hay.
+loaded = false
+banned = []

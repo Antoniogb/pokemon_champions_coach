@@ -1,0 +1,200 @@
+"""`Dex` sobre la SQLite que genera el `pull`. Implementa el protocolo de `dex.py`.
+
+Se abre **en solo lectura** (`mode=ro`): en ejecución nada escribe aquí, solo
+la ingesta (RNF-08). Si el fichero no existe, sqlite3 falla en vez de crear uno
+vacío, que es justo lo que queremos: mejor un error claro que un dex mudo.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, Literal, Self, cast
+
+from champions_coach.ids import to_id
+from champions_coach.models import Move, Species, StatTable
+
+CATEGORIES = ("physical", "special", "status")
+
+
+class DatabaseError(RuntimeError):
+    """La BD no existe o no tiene la forma esperada."""
+
+
+class SqliteDex:
+    """Acceso de solo lectura a la BD de Champions."""
+
+    def __init__(self, path: Path) -> None:
+        if not path.is_file():
+            raise DatabaseError(
+                f"no existe la base de datos {path}. Genérala con `python -m "
+                "champions_coach.ingest.pull`"
+            )
+        self.path = path
+        self._conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._species_cache: dict[str, Species | None] = {}
+        self._move_cache: dict[str, Move | None] = {}
+        self._names: dict[str, str] | None = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._conn.close()
+
+    # --- Protocolo Dex ----------------------------------------------------
+
+    def get_species(self, species_id: str) -> Species | None:
+        if species_id not in self._species_cache:
+            self._species_cache[species_id] = self._load_species(species_id)
+        return self._species_cache[species_id]
+
+    def knows_species(self, species_id: str) -> bool:
+        return self.get_species(species_id) is not None
+
+    def learns(self, species_id: str, move_id: str) -> bool | None:
+        """`None` si ni siquiera conozco la especie: no es lo mismo que "no lo aprende"."""
+        if not self.knows_species(species_id):
+            return None
+        fila = self._conn.execute(
+            "SELECT 1 FROM learnsets WHERE species_id = ? AND move_id = ?",
+            (species_id, move_id),
+        ).fetchone()
+        return fila is not None
+
+    def get_move(self, move_id: str) -> Move | None:
+        if move_id not in self._move_cache:
+            self._move_cache[move_id] = self._load_move(move_id)
+        return self._move_cache[move_id]
+
+    # --- Extras que no están en el protocolo ------------------------------
+
+    def all_species(self) -> Iterator[Species]:
+        """Todo el roster legal. Lo necesita `StatBenchmarks.from_roster` (RF-07)."""
+        for fila in self._conn.execute("SELECT id FROM species ORDER BY id"):
+            especie = self.get_species(str(fila["id"]))
+            if especie is not None:
+                yield especie
+
+    def resolve_species(self, name: str) -> str | None:
+        """Identificador de una especie a partir de un nombre escrito a mano.
+
+        Hace falta porque **el nombre para mostrar no siempre vuelve a su
+        propio identificador**: el dataset llama `Mega Charizard Y` a lo que
+        guarda como `charizardmegay`, y eso le pasa a 96 de las 345 especies,
+        todas las Megas. Sin esto, buscar por el nombre que enseña la propia
+        BD falla.
+
+        Prueba el identificador directo y luego el índice de nombres. La
+        búsqueda aproximada ("¿quisiste decir...?") es RF-03.
+        """
+        identificador = to_id(name)
+        if not identificador:
+            return None
+        if self.knows_species(identificador):
+            return identificador
+        return self._name_index().get(identificador)
+
+    def _name_index(self) -> dict[str, str]:
+        if self._names is None:
+            self._names = {
+                to_id(str(fila["name"])): str(fila["id"])
+                for fila in self._conn.execute("SELECT id, name FROM species")
+            }
+        return self._names
+
+    def type_chart(self) -> dict[str, dict[str, float]]:
+        """La tabla de efectividades tal y como la trae el dataset."""
+        chart: dict[str, dict[str, float]] = {}
+        for fila in self._conn.execute("SELECT attacking, defending, multiplier FROM type_chart"):
+            chart.setdefault(str(fila["attacking"]), {})[str(fila["defending"])] = float(
+                fila["multiplier"]
+            )
+        return chart
+
+    def meta(self) -> dict[str, str]:
+        """Qué regulación es esta BD, cuándo se construyó y de dónde salió."""
+        return {
+            str(fila["key"]): str(fila["value"])
+            for fila in self._conn.execute("SELECT key, value FROM meta")
+        }
+
+    TABLES = ("species", "moves", "items", "abilities", "natures")
+
+    def count(self, table: str) -> int:
+        if table not in (*self.TABLES, "learnsets"):
+            raise DatabaseError(f"tabla desconocida: {table!r}")
+        return int(self._conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+
+    def known_ids(self, table: str) -> frozenset[str]:
+        """Todos los identificadores de una tabla.
+
+        Sirve para cotejar las listas curadas a mano (el vocabulario de roles,
+        las habilidades defensivas) contra lo que Champions tiene de verdad.
+        """
+        if table not in self.TABLES:
+            raise DatabaseError(f"tabla desconocida: {table!r}")
+        return frozenset(str(fila[0]) for fila in self._conn.execute(f"SELECT id FROM {table}"))
+
+    # --- Carga ------------------------------------------------------------
+
+    def _load_species(self, species_id: str) -> Species | None:
+        fila: Any = self._conn.execute(
+            "SELECT id, name, hp, atk, defense, spa, spd, spe, form FROM species WHERE id = ?",
+            (species_id,),
+        ).fetchone()
+        if fila is None:
+            return None
+        tipos = tuple(
+            str(t["type"])
+            for t in self._conn.execute(
+                "SELECT type FROM species_types WHERE species_id = ? ORDER BY slot",
+                (species_id,),
+            )
+        )
+        habilidades = tuple(
+            str(a["ability_id"])
+            for a in self._conn.execute(
+                "SELECT ability_id FROM species_abilities WHERE species_id = ? ORDER BY slot",
+                (species_id,),
+            )
+        )
+        return Species(
+            id=str(fila["id"]),
+            name=str(fila["name"]),
+            types=tipos,
+            base_stats=StatTable.model_validate(
+                {
+                    "hp": fila["hp"],
+                    "atk": fila["atk"],
+                    "def": fila["defense"],
+                    "spa": fila["spa"],
+                    "spd": fila["spd"],
+                    "spe": fila["spe"],
+                }
+            ),
+            abilities=habilidades,
+            has_mega=bool(fila["form"] == "Mega"),
+        )
+
+    def _load_move(self, move_id: str) -> Move | None:
+        fila: Any = self._conn.execute(
+            "SELECT id, name, type, category, power FROM moves WHERE id = ?", (move_id,)
+        ).fetchone()
+        if fila is None:
+            return None
+        categoria = str(fila["category"]).lower()
+        if categoria not in CATEGORIES:
+            categoria = "status"
+        return Move(
+            id=str(fila["id"]),
+            name=str(fila["name"]),
+            type=str(fila["type"]),
+            category=cast(Literal["physical", "special", "status"], categoria),
+            power=int(fila["power"] or 0),
+        )
