@@ -37,8 +37,14 @@ class OllamaBackend:
     model: str = DEFAULT_MODEL
     host: str = DEFAULT_HOST
     timeout: float = DEFAULT_TIMEOUT
-    options: dict[str, Any] = field(default_factory=dict)
-    """Opciones de Ollama (`temperature`, `num_ctx`...)."""
+    options: dict[str, Any] = field(default_factory=lambda: {"temperature": 0.0, "seed": 0})
+    """Opciones de Ollama (`temperature`, `num_ctx`...).
+
+    Temperatura **0 por defecto**: la misma pregunta sobre el mismo equipo
+    tiene que dar la misma respuesta. Con la temperatura de serie, dos
+    ejecuciones seguidas daban consejos distintos, y uno de ellos era malo:
+    eso no es variedad, es una tirada de dados sobre tu equipo.
+    """
 
     think: bool | None = None
     """Razonamiento en voz alta de los modelos que lo traen (qwen3 y similares).

@@ -131,6 +131,45 @@ class SqliteDex:
             )
         return nombres
 
+    def learnset_of(self, species_id: str) -> list[tuple[str]]:
+        """Los movimientos que aprende una especie. Para el editor de la web."""
+        return [
+            (str(fila[0]),)
+            for fila in self._conn.execute(
+                "SELECT move_id FROM learnsets WHERE species_id = ?", (species_id,)
+            )
+        ]
+
+    MOVE_DETAIL_COLUMNS = (
+        "id",
+        "name",
+        "type",
+        "category",
+        "power",
+        "accuracy",
+        "pp",
+        "priority",
+        "target",
+        "short_desc",
+    )
+
+    def learnset_details(self, species_id: str) -> list[dict[str, Any]]:
+        """El learnset con la ficha entera de cada movimiento, de una consulta.
+
+        `learnset_of` solo da los identificadores, y pedir luego cada
+        movimiento era una consulta por movimiento. El selector de la web los
+        pinta todos a la vez, así que los trae juntos.
+        """
+        columnas = ", ".join(f"m.{c}" for c in self.MOVE_DETAIL_COLUMNS)
+        return [
+            dict(fila)
+            for fila in self._conn.execute(
+                f"SELECT {columnas} FROM learnsets l JOIN moves m ON m.id = l.move_id "
+                "WHERE l.species_id = ?",
+                (species_id,),
+            )
+        ]
+
     def move_learn_counts(self) -> dict[str, int]:
         """Cuántas especies legales aprenden cada movimiento.
 
@@ -175,7 +214,14 @@ class SqliteDex:
         """
         if table not in self.TABLES:
             raise DatabaseError(f"tabla desconocida: {table!r}")
-        return frozenset(str(fila[0]) for fila in self._conn.execute(f"SELECT id FROM {table}"))
+        # Los objetos ilegales se guardan solo por su nombre (para exportar un
+        # paste legible), así que aquí no cuentan como "conocidos".
+        consulta = (
+            "SELECT id FROM items WHERE legal = 1"
+            if table == "items"
+            else f"SELECT id FROM {table}"
+        )
+        return frozenset(str(fila[0]) for fila in self._conn.execute(consulta))
 
     # --- Carga ------------------------------------------------------------
 

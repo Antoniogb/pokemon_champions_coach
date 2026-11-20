@@ -368,3 +368,36 @@ def test_un_cambio_ilegal_se_avisa_arriba_del_todo(
     primera = salida.splitlines()[0]
     assert "ILEGAL" in primera, f"el aviso tiene que ir primero, no en: {primera!r}"
     assert "seguro" in salida.lower()
+
+
+# --- Candidatos verificados en el contexto --------------------------------
+
+
+def test_el_contexto_trae_candidatos_para_los_huecos(
+    sesion: tuple[ChatSession, Guion],
+) -> None:
+    """Quitarle el motivo para inventar, no pedirle que no invente.
+
+    Con `qwen3:8b`, pedírselo no funcionó ni una de tres veces: contestó sin
+    llamar a ninguna herramienta y recomendó nueve Pokémon, siete de ellos
+    ilegales.
+    """
+    chat, _ = sesion
+    assert chat.state.reports is not None
+    assert chat.state.reports.candidates, "hay roles sin cubrir: tiene que haber candidatos"
+    contexto = chat.state.context()
+    assert "CANDIDATOS VERIFICADOS" in contexto
+    for lista in chat.state.reports.candidates:
+        for candidato in lista.candidates:
+            assert chat.dex.knows_species(candidato.species_id)
+            assert candidato.name in contexto
+
+
+def test_el_aviso_de_invencion_se_pega_a_la_respuesta(
+    sesion: tuple[ChatSession, Guion],
+) -> None:
+    chat, backend = sesion
+    backend.respuestas = [ChatResponse(content="Mete **Porygon2**, va genial.")]
+    salida = chat.handle("¿qué meto?")
+    assert "Porygon2" in salida
+    assert "No existe en esta regulación" in salida

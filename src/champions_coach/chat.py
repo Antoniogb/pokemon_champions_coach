@@ -31,6 +31,7 @@ from champions_coach.render import (
     render_types,
 )
 from champions_coach.session import SessionState, classify
+from champions_coach.verify import find_impossible, find_invented, warning_text
 
 AFIRMATIVOS = frozenset({"si", "sí", "s", "yes", "y", "vale", "ok", "adelante", "confirmo"})
 NEGATIVOS = frozenset({"no", "n", "nada", "cancela", "cancelar", "mejor no"})
@@ -189,13 +190,17 @@ class ChatSession:
         agente = Agent(self.backend, registro, system_prompt=prompt, limits=self.limits)
         resultado = agente.run(f"Estado actual:\n\n{contexto}\n\nPregunta: {texto}")
         self.last_result = resultado
+        respuesta = resultado.content or ""
         if resultado.stopped_by_limit:
-            return (
-                (resultado.content or "")
-                + "\n\n(me he quedado sin vueltas de herramientas; la respuesta puede "
-                "estar a medias)"
-            ).strip()
-        return resultado.content
+            respuesta += (
+                "\n\n(me he quedado sin vueltas de herramientas; la respuesta puede estar a medias)"
+            )
+        # El prompt le pide que no invente; esto comprueba si lo ha hecho.
+        respuesta += warning_text(
+            find_invented(respuesta, self.dex, contexto),
+            find_impossible(respuesta, self.dex),
+        )
+        return respuesta.strip()
 
     def _remember_change(self, change: Change, report: ChangeReport) -> None:
         """Lo último que se comprobó queda **propuesto**, no aplicado."""

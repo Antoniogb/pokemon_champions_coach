@@ -1,0 +1,215 @@
+// Los selectores de Pokémon y de movimiento, a pantalla completa y en tabla,
+// al estilo del constructor de VGC Multi Calc.
+//
+// Un desplegable estrecho vale para elegir un objeto, que es un nombre y poco
+// más. Para elegir Pokémon o movimiento hace falta **comparar**: tipos,
+// stats, potencia, qué hace. Eso pide una tabla, y una tabla pide la pantalla
+// entera.
+//
+// Se usa `<dialog>` del navegador, que ya trae el modal, el foco atrapado y
+// la tecla Escape. Nada de librerías (RNF-07).
+"use strict";
+
+const FILAS_MAX = 400;
+
+function normalizaTexto(texto) {
+  return texto
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+}
+
+/**
+ * Abre un selector en tabla.
+ *
+ * `columnas`  : [{clave, titulo, clase}] — `clave` es solo para la cabecera.
+ * `filas`     : [{id, name, tipos, tiposEs, categoria, usage, grupo, celdas}]
+ *               `celdas` es una función que devuelve los nodos de esa fila.
+ * `tipos`     : los 18 tipos, o null para no pintar la barra.
+ * `categorias`: físico/especial/estado, o null.
+ */
+function abreSelector({
+  titulo, columnas, filas, tipos = null, categorias = null, valor = null, alElegir,
+}) {
+  const dlg = document.createElement("dialog");
+  dlg.className = "selector";
+
+  const cabecera = document.createElement("div");
+  cabecera.className = "selector-cabecera";
+
+  const busca = document.createElement("input");
+  busca.type = "search";
+  busca.placeholder = `Buscar ${titulo.toLowerCase()}…`;
+  busca.autocomplete = "off";
+  busca.spellcheck = false;
+
+  const cerrar = document.createElement("button");
+  cerrar.type = "button";
+  cerrar.className = "secundario";
+  cerrar.textContent = "Cerrar";
+  cerrar.addEventListener("click", () => dlg.close());
+
+  const cuenta = document.createElement("span");
+  cuenta.className = "selector-cuenta";
+
+  cabecera.append(busca, cuenta, cerrar);
+  dlg.append(cabecera);
+
+  let filtroTipo = null;
+  let filtroCat = null;
+
+  const chapas = new Map();
+  if (tipos) {
+    const barra = document.createElement("div");
+    barra.className = "selector-filtros";
+    for (const t of tipos) {
+      const chapa = chipTipo(t.id, t.name);
+      chapa.classList.add("filtrable");
+      chapa.addEventListener("click", () => {
+        filtroTipo = filtroTipo === t.id ? null : t.id;
+        for (const [id, c] of chapas) c.classList.toggle("activa", id === filtroTipo);
+        pinta();
+      });
+      chapas.set(t.id, chapa);
+      barra.append(chapa);
+    }
+    dlg.append(barra);
+  }
+
+  const botones = new Map();
+  if (categorias) {
+    const barra = document.createElement("div");
+    barra.className = "selector-filtros categorias";
+    for (const c of categorias) {
+      const boton = document.createElement("button");
+      boton.type = "button";
+      boton.className = `categoria cat-${c.id}`;
+      boton.textContent = c.name;
+      boton.addEventListener("click", () => {
+        filtroCat = filtroCat === c.id ? null : c.id;
+        for (const [id, b] of botones) b.classList.toggle("activa", id === filtroCat);
+        pinta();
+      });
+      botones.set(c.id, boton);
+      barra.append(boton);
+    }
+    dlg.append(barra);
+  }
+
+  const envoltorio = document.createElement("div");
+  envoltorio.className = "selector-tabla";
+  const tabla = document.createElement("table");
+  const thead = document.createElement("thead");
+  const trCab = document.createElement("tr");
+  for (const col of columnas) {
+    const th = document.createElement("th");
+    th.textContent = col.titulo;
+    if (col.clase) th.className = col.clase;
+    trCab.append(th);
+  }
+  thead.append(trCab);
+  const tbody = document.createElement("tbody");
+  tabla.append(thead, tbody);
+  envoltorio.append(tabla);
+  dlg.append(envoltorio);
+
+  let visibles = [];
+  let resaltado = 0;
+
+  function elige(id) {
+    dlg.close();
+    dlg.remove();
+    alElegir(id);
+  }
+
+  function pinta() {
+    const clave = normalizaTexto(busca.value.trim());
+    visibles = filas.filter((f) => {
+      if (filtroTipo && !(f.tipos || []).includes(filtroTipo)) return false;
+      if (filtroCat && f.categoria !== filtroCat) return false;
+      if (!clave) return true;
+      return normalizaTexto(f.name).includes(clave) || f.id.includes(clave);
+    });
+    if (resaltado >= visibles.length) resaltado = Math.max(0, visibles.length - 1);
+
+    cuenta.textContent = visibles.length === filas.length
+      ? `${filas.length}`
+      : `${visibles.length} de ${filas.length}`;
+
+    tbody.replaceChildren();
+    if (!visibles.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = columnas.length;
+      td.className = "vacio";
+      td.textContent = "nada que encaje";
+      tr.append(td);
+      tbody.append(tr);
+      return;
+    }
+
+    let grupo = null;
+    visibles.slice(0, FILAS_MAX).forEach((f, i) => {
+      // Separador tipo "Meta" / "El resto", como en el suyo: lo que se juega
+      // primero y lo demás después, sin esconder nada.
+      if (f.grupo && f.grupo !== grupo) {
+        grupo = f.grupo;
+        const tr = document.createElement("tr");
+        tr.className = "grupo";
+        const td = document.createElement("td");
+        td.colSpan = columnas.length;
+        td.textContent = grupo;
+        tr.append(td);
+        tbody.append(tr);
+      }
+      const tr = document.createElement("tr");
+      tr.className =
+        (f.id === valor ? "elegida " : "") + (i === resaltado ? "resaltada" : "");
+      for (const celda of f.celdas()) tr.append(celda);
+      tr.addEventListener("click", () => elige(f.id));
+      tbody.append(tr);
+    });
+    tbody.querySelector(".resaltada")?.scrollIntoView({ block: "nearest" });
+  }
+
+  busca.addEventListener("input", () => { resaltado = 0; pinta(); });
+  busca.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      resaltado = Math.max(
+        0,
+        Math.min(visibles.length - 1, resaltado + (ev.key === "ArrowDown" ? 1 : -1)),
+      );
+      pinta();
+    } else if (ev.key === "Enter" && visibles[resaltado]) {
+      ev.preventDefault();
+      elige(visibles[resaltado].id);
+    }
+  });
+
+  dlg.addEventListener("close", () => dlg.remove());
+  // Por si alguno se quedó atrás: el selector es de usar y tirar, no se
+  // acumulan en el documento.
+  document.querySelectorAll("dialog.selector").forEach((viejo) => viejo.remove());
+  document.body.append(dlg);
+  pinta();
+  dlg.showModal();
+  busca.focus();
+}
+
+/** La casilla del editor: enseña lo elegido y abre el selector al pulsarla. */
+function campoSelector(texto, vacio, alPulsar) {
+  const boton = document.createElement("button");
+  boton.type = "button";
+  boton.className = "como-campo" + (texto ? "" : " vacio");
+  boton.textContent = texto || vacio;
+  boton.addEventListener("click", alPulsar);
+  return boton;
+}
+
+function celda(texto, clase) {
+  const td = document.createElement("td");
+  if (clase) td.className = clase;
+  if (texto !== undefined && texto !== null) td.textContent = texto;
+  return td;
+}

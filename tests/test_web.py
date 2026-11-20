@@ -1,0 +1,354 @@
+"""Tests de la API (RF-23).
+
+La web pinta lo que devuelve esto, así que lo que se prueba aquí es el
+contrato: que los informes salgan enteros y que un paste roto sea un 422 con
+la línea, no un 500.
+"""
+
+from __future__ import annotations
+
+import warnings
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+warnings.filterwarnings("ignore", message=".*httpx.*")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from champions_coach.config import load_config  # noqa: E402
+from champions_coach.natures import NATURES  # noqa: E402
+from champions_coach.typechart import TYPE_NAMES_ES, TYPES  # noqa: E402
+from champions_coach.web.api import get_app  # noqa: E402
+
+RAIZ = Path(__file__).resolve().parents[1]
+DB = RAIZ / "data" / "champions.sqlite"
+
+pytestmark = pytest.mark.skipif(
+    not DB.is_file(), reason="no hay BD: genérala con `python -m champions_coach.ingest.pull`"
+)
+
+EQUIPO = """\
+Incineroar @ Sitrus Berry
+Ability: Intimidate
+Level: 50
+EVs: 31 HP / 15 Def / 20 SpD
+Sassy Nature
+- Fake Out
+- Parting Shot
+- Flare Blitz
+- Darkest Lariat
+
+Garchomp @ Life Orb
+Ability: Rough Skin
+Level: 50
+EVs: 2 HP / 32 Atk / 32 Spe
+Jolly Nature
+- Earthquake
+- Dragon Claw
+- Protect
+- Stomping Tantrum"""
+
+
+@pytest.fixture
+def cliente() -> Iterator[TestClient]:
+    with TestClient(get_app(load_config(RAIZ / "config.toml"))) as c:
+        yield c
+
+
+def test_health(cliente: TestClient) -> None:
+    datos = cliente.get("/api/health").json()
+    assert datos["regulation"] == "M-C"
+    assert datos["species"] > 300
+    assert datos["has_usage"]
+
+
+def test_la_pagina_se_sirve(cliente: TestClient) -> None:
+    respuesta = cliente.get("/")
+    assert respuesta.status_code == 200
+    assert "Champions Coach" in respuesta.text
+
+
+def test_los_estaticos_se_sirven(cliente: TestClient) -> None:
+    for ruta in ("/static/app.css", "/static/app.js"):
+        assert cliente.get(ruta).status_code == 200
+
+
+def test_analyze_devuelve_los_cuatro_informes(cliente: TestClient) -> None:
+    datos = cliente.post("/api/analyze", json={"paste": EQUIPO, "top": 8}).json()
+    for clave in ("team", "legality", "types", "roles", "meta", "candidates"):
+        assert clave in datos, clave
+    assert len(datos["team"]["members"]) == 2
+    assert datos["regulation"] == "M-C"
+
+
+def test_los_avisos_del_parser_llegan_a_la_web(cliente: TestClient) -> None:
+    """El `EVs:` que en realidad son SP: el usuario tiene que verlo."""
+    datos = cliente.post("/api/analyze", json={"paste": EQUIPO}).json()
+    assert any("Stat Points" in a for a in datos["warnings"])
+
+
+def test_los_candidatos_vienen_con_su_justificacion(cliente: TestClient) -> None:
+    datos = cliente.post("/api/analyze", json={"paste": EQUIPO}).json()
+    assert datos["candidates"]
+    for lista in datos["candidates"]:
+        for candidato in lista["candidates"]:
+            assert candidato["why"]
+            assert "**" not in candidato["why"], "la web lo pinta como texto, no markdown"
+
+
+def test_lo_no_comprobado_viaja_en_el_json(cliente: TestClient) -> None:
+    """ "Datos no disponibles" tiene que llegar a la web, no quedarse en la CLI."""
+    datos = cliente.post("/api/analyze", json={"paste": EQUIPO}).json()
+    assert datos["legality"]["unchecked"]
+
+
+def test_un_paste_roto_es_422_con_la_linea(cliente: TestClient) -> None:
+    respuesta = cliente.post("/api/analyze", json={"paste": "Garchomp\nEVs: 252 Fue"})
+    assert respuesta.status_code == 422
+    detalle = respuesta.json()["detail"]
+    assert detalle["linea"] == 2
+    assert "stat desconocida" in detalle["mensaje"]
+
+
+def test_un_paste_vacio_no_pasa_la_validacion(cliente: TestClient) -> None:
+    assert cliente.post("/api/analyze", json={"paste": ""}).status_code == 422
+
+
+def test_check_change(cliente: TestClient) -> None:
+    respuesta = cliente.post(
+        "/api/check-change",
+        json={"paste": EQUIPO, "change": {"member": 1, "species": "Pelipper"}},
+    )
+    assert respuesta.status_code == 200
+    informe = respuesta.json()
+    assert informe["change"].startswith("miembro 1")
+    assert "fixed" in informe
+    assert "broken" in informe
+
+
+def test_check_change_sobre_un_miembro_que_no_existe(cliente: TestClient) -> None:
+    respuesta = cliente.post(
+        "/api/check-change",
+        json={"paste": EQUIPO, "change": {"member": 9, "item": "leftovers"}},
+    )
+    assert respuesta.status_code == 422
+    assert "no hay un miembro" in respuesta.json()["detail"]
+
+
+# --- El editor (RF-23) ----------------------------------------------------
+
+
+def test_el_dex_trae_todo_lo_elegible(cliente: TestClient) -> None:
+    datos = cliente.get("/api/dex").json()
+    assert len(datos["species"]) > 300
+    assert datos["items"]
+    assert len(datos["natures"]) == 25
+    assert datos["limits"]["sp_total"] == 66
+    assert datos["limits"]["sp_stat"] == 32
+
+
+def test_las_especies_vienen_ordenadas_por_uso(cliente: TestClient) -> None:
+    especies = cliente.get("/api/dex").json()["species"]
+    usos = [e["usage"] or 0.0 for e in especies]
+    assert usos == sorted(usos, reverse=True)
+
+
+def test_cada_especie_trae_su_sprite_y_sus_tipos(cliente: TestClient) -> None:
+    for especie in cliente.get("/api/dex").json()["species"][:20]:
+        assert especie["sprite"].startswith("https://play.pokemonshowdown.com/")
+        assert especie["types_es"]
+        assert especie["base_stats"]["hp"] > 0
+
+
+def test_el_learnset_es_el_de_esa_especie(cliente: TestClient) -> None:
+    """La garantía estructural: si no se puede elegir, no se puede equivocar."""
+    movimientos = {m["id"] for m in cliente.get("/api/species/sneasler/options").json()["moves"]}
+    assert "closecombat" in movimientos
+    assert "earthquake" not in movimientos, "Sneasler no lo aprende"
+
+
+def test_el_learnset_de_algo_que_no_existe(cliente: TestClient) -> None:
+    assert cliente.get("/api/species/pikablu/options").status_code == 404
+
+
+def test_analizar_un_equipo_del_editor(cliente: TestClient) -> None:
+    equipo = {
+        "regulation": "M-C",
+        "members": [
+            {
+                "species": "garchomp",
+                "ability": "roughskin",
+                "nature": "jolly",
+                "sp": {"hp": 2, "atk": 32, "spe": 32},
+                "moves": ["earthquake", "protect"],
+                "level": 50,
+            }
+        ],
+    }
+    datos = cliente.post("/api/analyze-team", json={"team": equipo}).json()
+    assert datos["team"]["members"][0]["species"] == "garchomp"
+    assert datos["roles"]["missing"]
+
+
+def test_exportar_usa_nombres_para_mostrar(cliente: TestClient) -> None:
+    """Vidasfera no está en la lista de objetos y aun así tiene que salir bien.
+
+    Con `@ lifeorb`, VGC Multi Calc no importa nada (RF-02).
+    """
+    equipo = {
+        "regulation": "M-C",
+        "members": [
+            {
+                "species": "garchomp",
+                "item": "lifeorb",
+                "ability": "roughskin",
+                "nature": "jolly",
+                "sp": {"atk": 32},
+                "moves": ["earthquake"],
+                "level": 50,
+            }
+        ],
+    }
+    paste = cliente.post("/api/export", json={"team": equipo}).json()["paste"]
+    assert paste.startswith("Garchomp @ Life Orb")
+    assert "Ability: Rough Skin" in paste
+    assert "- Earthquake" in paste
+
+
+def test_la_formula_que_usa_la_web_reproduce_la_de_python(cliente: TestClient) -> None:
+    """La web calcula la stat final en JavaScript para que el slider responda.
+
+    Eso es duplicar la fórmula, que es justo lo que no queremos; el apaño es
+    que las constantes salgan de `sp.py` y no estén escritas en el JS. Este
+    test comprueba que con esas constantes se obtiene lo mismo.
+    """
+    from champions_coach.sp import hp_stat, other_stat
+
+    f = cliente.get("/api/dex").json()["formula"]
+    arriba_n, arriba_d = f["nature_up"]
+    abajo_n, abajo_d = f["nature_down"]
+    for base in (1, 40, 80, 130, 255):
+        for puntos in (0, 1, 17, 32):
+            assert base + f["hp_offset"] + puntos == hp_stat(base, puntos)
+            bruto = base + f["stat_offset"] + puntos
+            assert bruto == other_stat(base, puntos, 0)
+            assert bruto * arriba_n // arriba_d == other_stat(base, puntos, 1)
+            assert bruto * abajo_n // abajo_d == other_stat(base, puntos, -1)
+
+
+def test_el_dex_trae_los_dieciocho_tipos(cliente: TestClient) -> None:
+    """El filtro por tipo de la web se dibuja con esta lista, no con una suya.
+
+    Si alguna especie tuviera un tipo que no está aquí, habría Pokémon
+    imposibles de encontrar filtrando.
+    """
+    datos = cliente.get("/api/dex").json()
+    tipos = datos["types"]
+    assert [t["id"] for t in tipos] == list(TYPES)
+    assert {t["name"] for t in tipos} == set(TYPE_NAMES_ES.values())
+
+    conocidos = {t["id"] for t in tipos}
+    for especie in datos["species"]:
+        assert set(especie["types"]) <= conocidos, especie["id"]
+        assert len(especie["types"]) == len(especie["types_es"])
+
+
+def test_cada_movimiento_del_learnset_trae_su_tipo(cliente: TestClient) -> None:
+    movimientos = cliente.get("/api/species/incineroar/options").json()["moves"]
+    assert movimientos
+    for m in movimientos:
+        assert m["type"] in TYPES, m
+        assert m["type_es"] == TYPE_NAMES_ES[m["type"]]
+        assert m["category"] in ("physical", "special", "status")
+
+    # El filtro por tipo del selector de movimientos se apoya en esto.
+    siniestros = {m["name"] for m in movimientos if m["type"] == "dark"}
+    assert "Darkest Lariat" in siniestros
+
+
+def test_las_opciones_traen_el_uso_de_esa_especie(cliente: TestClient) -> None:
+    """Lo que lleva la gente, para poder ordenar por ahí sin inventarse nada."""
+    datos = cliente.get("/api/species/incineroar/options").json()
+
+    assert datos["abilities"]["intimidate"] > 0.9, "casi todos llevan Intimidación"
+    assert datos["items"]["sitrusberry"] > 0.5
+    assert 0 < datos["spreads_seen"] <= 1
+
+    # Las naturalezas salen de sumar los spreads `Adamant:31/0/...`.
+    assert datos["natures"]
+    assert set(datos["natures"]) <= set(NATURES), "alguna naturaleza no existe"
+    assert abs(sum(datos["natures"].values()) - datos["spreads_seen"]) < 1e-6
+
+    usados = [m for m in datos["moves"] if m["usage"]]
+    assert usados == sorted(usados, key=lambda m: -m["usage"]), "de más llevado a menos"
+
+
+def test_ordenar_por_uso_no_esconde_nada_legal(cliente: TestClient) -> None:
+    """El orden es una ayuda, no un filtro: el learnset sigue entero.
+
+    Es la misma idea que el resto del editor: si una opción es legal se
+    ofrece, aunque no la juegue nadie; solo que más abajo.
+    """
+    movimientos = cliente.get("/api/species/incineroar/options").json()["moves"]
+    sin_uso = [m["name"] for m in movimientos if m["usage"] is None]
+    assert sin_uso, "alguno habrá que nadie lleve"
+    assert "Flare Blitz" in {m["name"] for m in movimientos}
+
+
+def test_el_dex_trae_las_tres_categorias(cliente: TestClient) -> None:
+    categorias = cliente.get("/api/dex").json()["categories"]
+    assert [c["id"] for c in categorias] == ["physical", "special", "status"]
+    assert [c["name"] for c in categorias] == ["Físico", "Especial", "Estado"]
+
+
+def test_cada_movimiento_trae_su_ficha_entera(cliente: TestClient) -> None:
+    """El selector pinta una tabla, así que necesita la ficha, no solo el nombre."""
+    movimientos = {
+        m["name"]: m for m in cliente.get("/api/species/incineroar/options").json()["moves"]
+    }
+
+    llamarada = movimientos["Flare Blitz"]
+    assert llamarada["power"] == 120
+    assert llamarada["accuracy"] == 100
+    assert llamarada["pp"] == 15
+    assert llamarada["category_es"] == "Físico"
+    assert llamarada["target_es"] == "1 adyacente"
+    assert llamarada["short_desc"]
+
+    # Un movimiento de estado tiene potencia 0, que no es "pega 0".
+    assert movimientos["Protect"]["category"] == "status"
+    assert movimientos["Protect"]["power"] == 0
+    assert movimientos["Protect"]["priority"] > 0, "Protección va primero"
+
+    # En dobles importa a cuántos pega: Gruñido le da a los dos rivales.
+    assert movimientos["Snarl"]["target_es"] == "los 2 rivales"
+
+
+def test_las_especies_traen_el_nombre_de_sus_habilidades(cliente: TestClient) -> None:
+    especies = {e["id"]: e for e in cliente.get("/api/dex").json()["species"]}
+    incineroar = especies["incineroar"]
+    assert "intimidate" in incineroar["abilities"]
+    assert "Intimidate" in incineroar["ability_names"]
+    assert len(incineroar["abilities"]) == len(incineroar["ability_names"])
+
+
+def test_el_dex_trae_todo_lo_que_la_pagina_espera(cliente: TestClient) -> None:
+    """Contrato con `CAMPOS_DEX` de `app.js`.
+
+    La página comprueba estos campos al arrancar y avisa si falta alguno,
+    porque el servidor se puede quedar atrás (los estáticos se leen del disco
+    y el Python no). Esta lista tiene que seguir a la de allí.
+    """
+    esperados = {
+        "regulation",
+        "species",
+        "items",
+        "natures",
+        "types",
+        "categories",
+        "limits",
+        "formula",
+    }
+    assert esperados <= set(cliente.get("/api/dex").json())

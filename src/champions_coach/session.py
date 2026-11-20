@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Literal
 
+from champions_coach.advisor import POPULARITY_NAMES_ES, CandidateList, find_candidates
 from champions_coach.change import Change, ChangeReport
 from champions_coach.db import SqliteDex
 from champions_coach.legality import LegalityReport, validate_team
@@ -100,6 +101,10 @@ class Message:
     content: str
 
 
+MAX_ROLES_CON_CANDIDATOS = 4
+MAX_CANDIDATOS = 4
+
+
 @dataclass(slots=True)
 class Reports:
     """Los cuatro informes de código, recalculados."""
@@ -108,9 +113,19 @@ class Reports:
     types: TypeReport
     roles: RoleReport
     meta: MetaReport
+    candidates: tuple[CandidateList, ...] = ()
+    """Candidatos **ya verificados** para los roles que faltan.
+
+    Se calculan en código y se le ponen delante al modelo. Es la diferencia
+    entre pedirle que no invente y quitarle el motivo para inventar: con
+    `qwen3:8b`, pedírselo no funcionó ni una de tres veces.
+    """
 
     def as_text(self, team: Team) -> str:
-        return build_context(team, self.legality, self.types, self.roles, self.meta)
+        partes = [build_context(team, self.legality, self.types, self.roles, self.meta)]
+        if self.candidates:
+            partes.append(_candidatos_como_texto(self.candidates))
+        return "\n".join(partes)
 
 
 @dataclass(slots=True)
@@ -135,11 +150,19 @@ class SessionState:
 
     def refresh(self, dex: SqliteDex, stats: MetaStats, *, top: int = 15) -> Reports:
         """Vuelve a calcular los informes sobre el equipo actual."""
+        roles = role_report(self.team, dex=dex)
+        candidatos = []
+        for hueco in roles.missing[:MAX_ROLES_CON_CANDIDATOS]:
+            try:
+                candidatos.append(find_candidates(dex, stats, hueco, limit=MAX_CANDIDATOS))
+            except ValueError:  # pragma: no cover - rol fuera del vocabulario
+                continue
         self.reports = Reports(
             legality=validate_team(self.team, self.regulation, dex=dex, today=date.today()),
             types=type_report(self.team, dex),
-            roles=role_report(self.team, dex=dex),
+            roles=roles,
             meta=meta_report(self.team, dex, stats, top=top),
+            candidates=tuple(candidatos),
         )
         return self.reports
 
@@ -212,4 +235,21 @@ def _informe_como_texto(informe: TeamReport) -> str:
         lineas.append(f"    {problema.why}")
         for letra, opcion in zip("ABC", problema.options, strict=False):
             lineas.append(f"    {letra}) {opcion.change} [{opcion.tier.value}]")
+    return "\n".join(lineas)
+
+
+def _candidatos_como_texto(listas: tuple[CandidateList, ...]) -> str:
+    """Los candidatos verificados, para que el modelo no tenga que inventarse ninguno."""
+    lineas = [
+        "",
+        "CANDIDATOS VERIFICADOS PARA LOS ROLES QUE FALTAN",
+        "------------------------------------------------",
+        "  Son legales en esta regulacion y se juegan asi de verdad.",
+        "  NO nombres ningun Pokemon que no este en esta lista o en el equipo.",
+    ]
+    for lista in listas:
+        lineas.append(f"  {lista.role_es}:")
+        for candidato in lista.candidates:
+            etiqueta = POPULARITY_NAMES_ES[candidato.popularity]
+            lineas.append(f"    - {candidato.name} [{etiqueta}]: {candidato.why}")
     return "\n".join(lineas)

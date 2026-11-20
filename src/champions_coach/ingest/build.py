@@ -15,8 +15,8 @@ from champions_coach.ids import to_id
 from champions_coach.ingest.resolve import ResolvedRegulation
 from champions_coach.ingest.usage import UsageSnapshot
 
-SCHEMA_VERSION: Final = 2
-"""2: tablas de uso del meta (RF-08)."""
+SCHEMA_VERSION: Final = 3
+"""2: tablas de uso del meta (RF-08). 3: objetos ilegales, solo por el nombre."""
 
 SCHEMA: Final = """
 PRAGMA journal_mode = DELETE;
@@ -85,7 +85,10 @@ CREATE TABLE items (
     id             TEXT PRIMARY KEY,
     name           TEXT NOT NULL,
     short_desc     TEXT,
-    mega_stone_for TEXT
+    mega_stone_for TEXT,
+    -- 0 = no esta en la lista de la regulacion. Se guarda igual porque su
+    -- NOMBRE hace falta para exportar un paste legible.
+    legal          INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE type_chart (
@@ -268,13 +271,23 @@ def _insert_abilities_items(conexion: sqlite3.Connection, resolved: ResolvedRegu
             for ability_id, datos in resolved.abilities.items()
         ],
     )
+    legales = set(resolved.items)
+    todos = {**resolved.all_items, **resolved.items}
     filas = []
-    for item_id, datos in resolved.items.items():
+    for item_id, datos in todos.items():
         flags = datos.get("flags") or {}
         mega = flags.get("megaStone") if isinstance(flags, dict) else None
         para = ", ".join(sorted(mega)) if isinstance(mega, dict) and mega else None
-        filas.append((item_id, str(datos.get("name") or item_id), datos.get("shortDesc"), para))
-    conexion.executemany("INSERT INTO items VALUES (?, ?, ?, ?)", filas)
+        filas.append(
+            (
+                item_id,
+                str(datos.get("name") or item_id),
+                datos.get("shortDesc"),
+                para,
+                1 if item_id in legales else 0,
+            )
+        )
+    conexion.executemany("INSERT INTO items VALUES (?, ?, ?, ?, ?)", filas)
 
 
 def _insert_type_chart(conexion: sqlite3.Connection, effectiveness: Any) -> None:

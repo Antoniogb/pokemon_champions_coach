@@ -46,6 +46,15 @@ class ResolvedRegulation:
     moves: dict[str, Any] = field(default_factory=dict)
     abilities: dict[str, Any] = field(default_factory=dict)
     items: dict[str, Any] = field(default_factory=dict)
+    all_items: dict[str, Any] = field(default_factory=dict)
+    """TODOS los objetos del master, legales o no.
+
+    Hace falta solo para los nombres. La lista de objetos de la
+    regulacion esta incompleta —faltan 27 que la gente usa, Vidasfera
+    entre ellos— y sin esto el paste exportado sale con
+    `@ lifeorb` en vez de `@ Life Orb`, que es justo lo que VGC Multi
+    Calc no importa.
+    """
 
 
 def load_chain(source: Source, regulation_id: str) -> list[dict[str, Any]]:
@@ -168,4 +177,5 @@ def resolve_regulation(source: Source, regulation_id: str) -> ResolvedRegulation
         moves=moves,
         abilities=abilities,
         items=items,
+        all_items=dict(master_items),
     )

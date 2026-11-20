@@ -9,7 +9,7 @@ es justo ese: estás montando el equipo y todavía no cuadra.
 
 from __future__ import annotations
 
-from typing import Final, Literal, Self
+from typing import ClassVar, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -83,6 +83,33 @@ class Species(BaseModel):
 
 class Move(BaseModel):
     """Datos fijos de un movimiento, tal y como los sirve la BD local."""
+
+    CATEGORY_NAMES_ES: ClassVar[dict[str, str]] = {
+        "physical": "Físico",
+        "special": "Especial",
+        "status": "Estado",
+    }
+    """Para la interfaz (RNF-11). Las claves son las del `Literal` de abajo."""
+
+    TARGET_NAMES_ES: ClassVar[dict[str, str]] = {
+        "normal": "1 adyacente",
+        "any": "1 cualquiera",
+        "adjacentAlly": "tu compañero",
+        "adjacentAllyOrSelf": "tú o tu compañero",
+        "self": "tú",
+        "allAdjacentFoes": "los 2 rivales",
+        "allAdjacent": "todos menos tú",
+        "all": "el campo",
+        "allies": "los tuyos",
+        "allySide": "tu lado",
+        "allyTeam": "tu equipo",
+        "foeSide": "el lado rival",
+        "randomNormal": "uno al azar",
+        "scripted": "quien te atacó",
+    }
+    """Los 14 valores de `target` que trae el dataset. En dobles importa:
+    un movimiento que pega a los dos rivales no se juega igual que uno que
+    pega a uno solo."""
 
     model_config = ConfigDict(frozen=True)
 

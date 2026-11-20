@@ -124,11 +124,28 @@ def pull(
 
 
 def _activate(snapshot: Path, activa: Path) -> None:
-    """Sustituye la BD activa de forma atómica, sin perder el snapshot."""
+    """Sustituye la BD activa de forma atómica, sin perder el snapshot.
+
+    > [!warning] En Windows no se puede reemplazar un fichero que otro proceso
+    > tenga abierto
+    > Si la web o el chat están levantados, `os.replace` da un
+    > `PermissionError` y la ingesta se queda a medias: el snapshot bueno
+    > hecho y la BD vieja en su sitio. No es grave, pero el error de serie no
+    > dice qué hacer, y lo que hay que hacer es cerrar la web.
+    """
     activa.parent.mkdir(parents=True, exist_ok=True)
     temporal = activa.with_name(activa.name + ".nueva")
     shutil.copy2(snapshot, temporal)
-    os.replace(temporal, activa)
+    try:
+        os.replace(temporal, activa)
+    except PermissionError as exc:
+        temporal.unlink(missing_ok=True)
+        raise PullError(
+            f"no he podido sustituir {activa}: alguien la tiene abierta.\n"
+            "En Windows eso pasa si la web o el chat están levantados: ciérralos "
+            "y repite el `pull`.\n"
+            f"La BD nueva está lista en {snapshot}; la de antes sigue en uso."
+        ) from exc
 
 
 def main(argv: list[str] | None = None) -> int:

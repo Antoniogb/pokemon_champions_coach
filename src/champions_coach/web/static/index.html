@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Champions Coach</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <h1>Champions Coach</h1>
+  <p id="estado" class="estado">cargando…</p>
+</header>
+
+<main>
+  <section class="equipo">
+    <div class="cabecera-seccion">
+      <h2>Tu equipo</h2>
+      <div class="acciones">
+        <button id="importar" type="button" class="secundario">Importar paste</button>
+        <button id="exportar" type="button" class="secundario">Copiar paste</button>
+        <button id="ejemplo" type="button" class="secundario">Ejemplo</button>
+      </div>
+    </div>
+    <div id="huecos" class="huecos"></div>
+  </section>
+
+  <section id="editor" class="editor" hidden></section>
+
+  <dialog id="dlg-importar">
+    <h3>Pega el equipo</h3>
+    <textarea id="paste" rows="14" spellcheck="false"></textarea>
+    <p id="error-paste" class="error" hidden></p>
+    <div class="acciones">
+      <button id="cargar" type="button">Cargar</button>
+      <button id="cerrar-importar" type="button" class="secundario">Cancelar</button>
+    </div>
+  </dialog>
+
+  <section id="resultado"></section>
+</main>
+
+<script src="/static/combo.js"></script>
+<script src="/static/picker.js"></script>
+<script src="/static/render.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

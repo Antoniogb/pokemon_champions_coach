@@ -54,6 +54,19 @@ Analizar un equipo, sin modelo de por medio (instantáneo):
 uv run python -m champions_coach analyze examples/equipo-meta.txt
 ```
 
+La interfaz web (lo más cómodo para iterar):
+
+```bash
+uv run python -m champions_coach web
+```
+
+Abre <http://127.0.0.1:8000>. Puedes montar el equipo ahí mismo —seis huecos
+con sprite, y el editor solo te deja elegir movimientos que esa especie
+aprende— o importar un paste. El análisis se recalcula al tocar cualquier cosa.
+
+Escucha solo en local: es de un usuario y no tiene login. Las imágenes vienen
+de Showdown; sin red, se ven los nombres.
+
 Conversar sobre un equipo:
 
 ```bash
@@ -87,6 +100,8 @@ Con `--verbose` se ve qué herramientas ha usado el modelo y con qué argumentos
 | `reports/meta.py` | Encaje con el meta y amenazas sin respuesta |
 | `ingest/` | La ingesta de datos |
 | `agent/` | El bucle del agente |
+| `web/` | La API y la página que la pinta |
+| `verify.py` | Comprueba que el modelo no se ha inventado nada |
 
 Falta el consejero (las herramientas que proponen cambios), el modo
 conversacional y el servicio de cálculo de daño.

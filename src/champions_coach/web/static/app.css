@@ -1,0 +1,438 @@
+/* Sin CDN ni fuentes externas: la web tiene que funcionar sin red (RNF-07). */
+:root {
+  --fondo: #11141a;
+  --panel: #1a1f29;
+  --borde: #2a3240;
+  --texto: #e6e9ef;
+  --suave: #9aa4b5;
+  --acento: #6ea8fe;
+  --malo: #ff6b6b;
+  --bueno: #5bd68a;
+  --aviso: #ffcc66;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--fondo);
+  color: var(--texto);
+  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+header {
+  padding: 1.4rem 1.5rem 1rem;
+  border-bottom: 1px solid var(--borde);
+}
+
+h1 { margin: 0; font-size: 1.35rem; letter-spacing: -0.01em; }
+
+.estado { margin: 0.35rem 0 0; color: var(--suave); font-size: 0.85rem; }
+
+main {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 1.5rem;
+  display: grid;
+  gap: 1.5rem;
+}
+
+label { display: block; margin-bottom: 0.5rem; color: var(--suave); font-size: 0.9rem; }
+
+textarea {
+  width: 100%;
+  background: var(--panel);
+  color: var(--texto);
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  padding: 0.75rem;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 13px;
+  resize: vertical;
+}
+
+textarea:focus { outline: 2px solid var(--acento); outline-offset: -1px; }
+
+.acciones { display: flex; gap: 0.6rem; margin-top: 0.75rem; }
+
+button {
+  background: var(--acento);
+  color: #0b1020;
+  border: 0;
+  border-radius: 7px;
+  padding: 0.55rem 1.1rem;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover { filter: brightness(1.08); }
+button:disabled { opacity: 0.55; cursor: progress; }
+
+button.secundario {
+  background: transparent;
+  color: var(--suave);
+  border: 1px solid var(--borde);
+}
+
+.error {
+  margin: 0.8rem 0 0;
+  padding: 0.7rem 0.9rem;
+  background: rgba(255, 107, 107, 0.12);
+  border-left: 3px solid var(--malo);
+  border-radius: 4px;
+  white-space: pre-wrap;
+}
+
+.bloque {
+  background: var(--panel);
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  padding: 1.1rem 1.25rem;
+  margin-bottom: 1.1rem;
+}
+
+.bloque h2 {
+  margin: 0 0 0.85rem;
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--suave);
+}
+
+ul { margin: 0; padding-left: 1.1rem; }
+li { margin: 0.2rem 0; }
+
+.miembro {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.9rem;
+  align-items: baseline;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--borde);
+}
+.miembro:last-child { border-bottom: 0; }
+.especie { font-weight: 600; }
+.detalle { color: var(--suave); font-size: 0.88rem; }
+.movs { flex-basis: 100%; color: var(--suave); font-size: 0.85rem; font-family: ui-monospace, monospace; }
+
+.etiqueta {
+  display: inline-block;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.etiqueta.alta, .etiqueta.malo { background: rgba(255, 107, 107, 0.18); color: var(--malo); }
+.etiqueta.bueno { background: rgba(91, 214, 138, 0.16); color: var(--bueno); }
+.etiqueta.neutra { background: rgba(154, 164, 181, 0.16); color: var(--suave); }
+.etiqueta.x4 { background: rgba(255, 107, 107, 0.3); color: #ffd3d3; }
+
+.rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 0.6rem; }
+
+.tarjeta {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--borde);
+  border-radius: 7px;
+  padding: 0.6rem 0.75rem;
+}
+.tarjeta .titulo { font-weight: 600; margin-bottom: 0.2rem; }
+.tarjeta .nota { color: var(--suave); font-size: 0.83rem; }
+
+.pendiente {
+  margin-top: 0.9rem;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--aviso);
+  background: rgba(255, 204, 102, 0.08);
+  border-radius: 4px;
+  font-size: 0.87rem;
+}
+.pendiente strong { color: var(--aviso); }
+
+.vacio { color: var(--suave); font-style: italic; }
+
+@media (max-width: 640px) {
+  main { padding: 1rem; }
+}
+
+/* --- Editor de equipo --- */
+
+.cabecera-seccion {
+  display: flex; justify-content: space-between; align-items: center;
+  flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.9rem;
+}
+.cabecera-seccion h2 {
+  margin: 0; font-size: 1rem; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--suave);
+}
+
+.huecos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.7rem; }
+
+.hueco {
+  background: var(--panel); border: 1px solid var(--borde); border-radius: 10px;
+  padding: 0.6rem; text-align: center; cursor: pointer; position: relative;
+  min-height: 118px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 0.15rem;
+}
+.hueco:hover { border-color: var(--acento); }
+.hueco.activo { border-color: var(--acento); box-shadow: 0 0 0 1px var(--acento) inset; }
+.hueco.vacio-slot { color: var(--suave); border-style: dashed; font-size: 1.6rem; }
+.hueco img { width: 68px; height: 68px; object-fit: contain; image-rendering: pixelated; }
+.hueco .nombre { font-size: 0.83rem; font-weight: 600; word-break: break-word; }
+.hueco .quitar {
+  position: absolute; top: 3px; right: 6px; background: none; border: 0;
+  color: var(--suave); font-size: 1rem; padding: 0 0.2rem; cursor: pointer;
+}
+.hueco .quitar:hover { color: var(--malo); }
+.hueco.ilegal { border-color: var(--malo); }
+
+.editor {
+  background: var(--panel); border: 1px solid var(--borde);
+  border-radius: 10px; padding: 1.1rem 1.25rem; margin-top: 1.1rem;
+}
+.campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.8rem; }
+.campo { display: flex; flex-direction: column; gap: 0.25rem; }
+.campo > span { color: var(--suave); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
+
+select, input[type="text"], input[type="number"] {
+  background: #141924; color: var(--texto); border: 1px solid var(--borde);
+  border-radius: 6px; padding: 0.4rem 0.5rem; font-size: 0.9rem; width: 100%;
+}
+select:focus, input:focus { outline: 2px solid var(--acento); outline-offset: -1px; }
+
+/* Las seis stats van una por linea; la rejilla esta en .sp-fila. */
+.sp { display: block; }
+
+dialog {
+  background: var(--panel); color: var(--texto); border: 1px solid var(--borde);
+  border-radius: 10px; padding: 1.2rem; max-width: 560px; width: 92%;
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+dialog h3 { margin: 0 0 0.7rem; font-size: 1rem; }
+dialog textarea {
+  width: 100%; background: #141924; color: var(--texto);
+  border: 1px solid var(--borde); border-radius: 6px; padding: 0.6rem;
+  font-family: ui-monospace, Consolas, monospace; font-size: 12.5px;
+}
+
+.tipo {
+  display: inline-block; padding: 0.02rem 0.4rem; border-radius: 4px;
+  font-size: 0.68rem; font-weight: 700; text-transform: uppercase;
+  background: rgba(255,255,255,0.08); color: var(--texto);
+}
+
+.cargando { color: var(--suave); font-style: italic; padding: 0.5rem 0; }
+
+/* --- Buscador --- */
+.combo { position: relative; }
+.combo-lista {
+  position: absolute; z-index: 20; top: calc(100% + 2px); left: 0; right: 0;
+  max-height: 380px; display: flex; flex-direction: column; background: #141924;
+  border: 1px solid var(--borde); border-radius: 7px;
+  box-shadow: 0 10px 24px rgba(0,0,0,0.45);
+}
+.combo-fila {
+  padding: 0.36rem 0.6rem; cursor: pointer; font-size: 0.9rem;
+  display: flex; justify-content: space-between; gap: 0.6rem;
+}
+.combo-fila:hover, .combo-fila.resaltada { background: rgba(110,168,254,0.18); }
+.combo-fila.vacia { color: var(--suave); font-style: italic; cursor: default; }
+.combo-fila.vacia:hover { background: none; }
+.combo-extra { color: var(--suave); font-size: 0.8rem; flex-shrink: 0; }
+
+/* --- Stat Points: base | SP | slider | final --- */
+.sp-caja { margin-top: 1rem; }
+.sp-cabecera, .sp-fila {
+  display: grid; grid-template-columns: 46px 40px 62px 1fr 58px;
+  align-items: center; gap: 0.6rem;
+}
+.sp-cabecera {
+  color: var(--suave); font-size: 0.7rem; text-transform: uppercase;
+  letter-spacing: 0.06em; padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--borde); margin-bottom: 0.35rem;
+}
+.sp-cabecera span:nth-child(2), .sp-cabecera span:nth-child(3) { text-align: center; }
+.sp-cabecera span:last-child { text-align: right; }
+.sp-fila { padding: 0.18rem 0; }
+.sp-nombre { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.sp-base { color: var(--suave); font-size: 0.82rem; text-align: center; }
+.sp-num { text-align: center; padding: 0.25rem 0.2rem; }
+.sp-rango { accent-color: var(--acento); min-width: 0; }
+.sp-final { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.sp-final.sube { color: var(--bueno); }
+.sp-final.baja { color: var(--malo); }
+.restantes { margin-top: 0.6rem; font-size: 0.85rem; color: var(--suave); }
+.restantes.agotado { color: var(--aviso); }
+
+@media (max-width: 560px) {
+  .sp-cabecera, .sp-fila { grid-template-columns: 42px 34px 54px 1fr 50px; gap: 0.35rem; }
+}
+
+/* --- Chapas de tipo ------------------------------------------------------
+   Los colores son los de siempre de la saga, puestos aquí y no en el
+   JavaScript: el navegador no decide nada, solo pinta la clase que le
+   mandan. El nombre en español lo pone el servidor (TYPE_NAMES_ES). */
+.tipo {
+  display: inline-block; padding: 0.08rem 0.4rem; border-radius: 4px;
+  font-size: 0.66rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.04em; line-height: 1.5; white-space: nowrap;
+  background: var(--t, #777); color: #10121a;
+}
+.tipo-normal   { --t: #a8a77a; }
+.tipo-fire     { --t: #ee8130; }
+.tipo-water    { --t: #6390f0; }
+.tipo-electric { --t: #f7d02c; }
+.tipo-grass    { --t: #7ac74c; }
+.tipo-ice      { --t: #96d9d6; }
+.tipo-fighting { --t: #c22e28; color: #fff; }
+.tipo-poison   { --t: #a33ea1; color: #fff; }
+.tipo-ground   { --t: #e2bf65; }
+.tipo-flying   { --t: #a98ff3; }
+.tipo-psychic  { --t: #f95587; }
+.tipo-bug      { --t: #a6b91a; }
+.tipo-rock     { --t: #b6a136; }
+.tipo-ghost    { --t: #735797; color: #fff; }
+.tipo-dragon   { --t: #6f35fc; color: #fff; }
+.tipo-dark     { --t: #705746; color: #fff; }
+.tipo-steel    { --t: #b7b7ce; }
+.tipo-fairy    { --t: #d685ad; }
+
+.chapas { display: flex; flex-wrap: wrap; gap: 0.25rem; justify-content: center; }
+.titulo-editor { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.titulo-editor h2 { margin: 0; }
+
+/* Barra de filtro por tipo dentro del desplegable. */
+.combo-tipos {
+  display: flex; flex-wrap: wrap; gap: 0.25rem;
+  padding: 0.45rem; border-bottom: 1px solid var(--borde);
+  background: #141924;
+}
+.tipo.filtrable { cursor: pointer; opacity: 0.55; user-select: none; }
+.tipo.filtrable:hover { opacity: 0.85; }
+.tipo.filtrable.activa { opacity: 1; box-shadow: 0 0 0 2px var(--texto); }
+.combo-nombre { flex: 1; min-width: 0; }
+.combo-chapas { display: flex; gap: 0.2rem; flex-shrink: 0; }
+
+/* Con las chapas y el porcentaje, el desplegable necesita mas ancho que su
+   campo; el ultimo de cada fila se alinea a la derecha para no salirse. */
+.combo-lista { min-width: 330px; }
+.campos .campo:nth-child(4n) .combo-lista { left: auto; right: 0; }
+
+/* Filtro por categoría del movimiento: físico / especial / estado. */
+.combo-categorias {
+  display: flex; gap: 0.3rem; padding: 0.4rem 0.45rem;
+  border-bottom: 1px solid var(--borde); background: #141924;
+}
+.categoria {
+  flex: 1; text-align: center; cursor: pointer; user-select: none;
+  padding: 0.18rem 0.3rem; border-radius: 4px; font-size: 0.7rem;
+  font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+  border: 1px solid var(--borde); color: var(--suave);
+}
+.categoria:hover { color: var(--texto); }
+.categoria.activa { color: #10121a; border-color: transparent; }
+.cat-physical.activa { background: #e8886a; }
+.cat-special.activa  { background: #7aa7e8; }
+.cat-status.activa   { background: #b9b9c6; }
+
+/* Las barras de filtro se quedan fijas y solo ruedan las filas. */
+.combo-filas { overflow-y: auto; }
+
+/* `display: flex` gana al `display: none` que el navegador le pone a
+   [hidden], asi que el desplegable se quedaba siempre abierto. */
+.combo-lista[hidden] { display: none; }
+
+/* --- Selector a pantalla completa (Pokémon y movimientos) --------------- */
+.selector {
+  width: min(1180px, 96vw); max-width: none; height: 88vh;
+  padding: 0; border: 1px solid var(--borde); border-radius: 10px;
+  background: var(--panel); color: var(--texto);
+  display: flex; flex-direction: column;
+}
+.selector::backdrop { background: rgba(0,0,0,0.6); }
+.selector-cabecera {
+  display: flex; align-items: center; gap: 0.7rem;
+  padding: 0.7rem 0.9rem; border-bottom: 1px solid var(--borde);
+}
+.selector-cabecera input {
+  flex: 1; background: #141924; color: var(--texto);
+  border: 1px solid var(--borde); border-radius: 6px; padding: 0.45rem 0.6rem;
+}
+.selector-cuenta { color: var(--suave); font-size: 0.8rem; white-space: nowrap; }
+.selector-filtros {
+  display: flex; flex-wrap: wrap; gap: 0.3rem;
+  padding: 0.5rem 0.9rem; border-bottom: 1px solid var(--borde);
+}
+.selector-filtros.categorias { gap: 0.4rem; }
+.selector-filtros .categoria { flex: 0 0 auto; padding: 0.22rem 0.8rem; cursor: pointer; }
+.selector-tabla { flex: 1; overflow: auto; }
+.selector table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.selector thead th {
+  position: sticky; top: 0; z-index: 1; background: #141924;
+  text-align: left; font-size: 0.7rem; text-transform: uppercase;
+  letter-spacing: 0.05em; color: var(--suave); font-weight: 700;
+  padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--borde);
+}
+.selector tbody td { padding: 0.3rem 0.6rem; border-bottom: 1px solid rgba(255,255,255,0.04); }
+.selector tbody tr { cursor: pointer; }
+.selector tbody tr:hover, .selector tbody tr.resaltada { background: rgba(110,168,254,0.16); }
+.selector tbody tr.elegida { background: rgba(110,168,254,0.09); }
+.selector tbody tr.grupo { cursor: default; background: none; }
+.selector tbody tr.grupo td {
+  color: var(--suave); font-size: 0.7rem; text-transform: uppercase;
+  letter-spacing: 0.08em; font-weight: 700; padding-top: 0.7rem;
+  border-bottom: 1px solid var(--borde);
+}
+.selector tbody tr.grupo:hover { background: none; }
+.selector td.num, .selector th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.selector td.suave { color: var(--suave); }
+.selector td.fuerte { font-weight: 700; }
+.selector td.desc { max-width: 24rem; font-size: 0.8rem; }
+.selector td.vacio { color: var(--suave); font-style: italic; text-align: center; padding: 1.2rem; }
+.selector img.mini {
+  width: 32px; height: 32px; object-fit: contain; image-rendering: pixelated;
+  vertical-align: middle; margin-right: 0.45rem;
+}
+.selector .chapas { justify-content: flex-start; flex-wrap: nowrap; }
+
+/* La casilla que abre el selector: parece un campo, es un botón. */
+.como-campo {
+  width: 100%; text-align: left; background: #141924; color: var(--texto);
+  border: 1px solid var(--borde); border-radius: 6px;
+  padding: 0.42rem 0.55rem; font: inherit; cursor: pointer;
+}
+.como-campo:hover { border-color: var(--acento); }
+.como-campo.vacio { color: var(--suave); font-style: italic; }
+
+/* `button` de serie es azul relleno; los filtros son botones y no deben
+   heredarlo, solo encenderse cuando están activos. */
+.selector-filtros button.categoria {
+  background: transparent; border: 1px solid var(--borde); color: var(--suave);
+}
+.selector-filtros button.categoria:hover { color: var(--texto); filter: none; }
+.selector-filtros button.cat-physical.activa { background: #e8886a; color: #10121a; }
+.selector-filtros button.cat-special.activa { background: #7aa7e8; color: #10121a; }
+.selector-filtros button.cat-status.activa { background: #b9b9c6; color: #10121a; }
+
+.selector td.num, .selector th.num { white-space: nowrap; }
+.selector tbody td:first-child { white-space: nowrap; }
+
+/* La categoría dentro de una fila: etiqueta, no filtro. */
+.chapa-cat {
+  display: inline-block; padding: 0.08rem 0.4rem; border-radius: 4px;
+  font-size: 0.66rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.04em; color: #10121a;
+}
+.chapa-cat.cat-physical { background: #e8886a; }
+.chapa-cat.cat-special { background: #7aa7e8; }
+.chapa-cat.cat-status { background: #b9b9c6; }
+
+/* Aviso de que el servidor levantado no es de esta versión. */
+.desfasado {
+  background: rgba(229,115,115,0.12); border: 1px solid var(--malo);
+  border-radius: 8px; padding: 0.8rem 1rem; margin-bottom: 1rem;
+}
+.desfasado strong { color: var(--malo); }
+.desfasado p { margin: 0.35rem 0 0; font-size: 0.9rem; }

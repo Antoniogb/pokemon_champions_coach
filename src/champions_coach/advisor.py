@@ -485,7 +485,7 @@ def _buscar_raro(
             popularity=Popularity.RARO,
             via=via,
             why=(
-                f"aprende {', '.join(via)}, pero **no aparece en las estadísticas** "
+                f"aprende {', '.join(via)}, pero no aparece en las estadísticas "
                 "de este mes: nadie lo está jugando"
             ),
         )

@@ -83,6 +83,11 @@ def main(argv: list[str] | None = None) -> int:
     charla.add_argument("--top", type=int, default=15)
     charla.add_argument("-v", "--verbose", action="store_true")
 
+    web = sub.add_parser("web", help="la interfaz web (RF-23)")
+    web.add_argument("--host", default="127.0.0.1", help="solo local por defecto")
+    web.add_argument("--port", type=int, default=8000)
+    web.add_argument("--reload", action="store_true")
+
     ask = sub.add_parser("ask", help="una pregunta al agente (RF-10)")
     ask.add_argument("pregunta", nargs="+")
     # Los valores por defecto salen de config.toml; estos flags solo lo pisan.
@@ -104,9 +109,30 @@ def main(argv: list[str] | None = None) -> int:
         return _analyze(args)
     if args.comando == "chat":
         return _chat(args)
+    if args.comando == "web":
+        return _web(args)
     if args.comando == "ask":
         return _ask(args)
     parser.print_help()
+    return 0
+
+
+# --- web ------------------------------------------------------------------
+
+
+def _web(args: argparse.Namespace) -> int:
+    """Levanta la web. Escucha solo en local: es de un usuario (RNF-08)."""
+    import uvicorn
+
+    print(f"Champions Coach en http://{args.host}:{args.port}  (Ctrl+C para parar)")
+    uvicorn.run(
+        "champions_coach.web.api:create_app",
+        factory=True,
+        host=args.host,
+        port=args.port,
+        reload=args.reload,
+        log_level="warning",
+    )
     return 0
 
 
