@@ -18,6 +18,18 @@ const estado = {
   seleccion: null,
   opciones: new Map(),   // especie -> lo elegible y su uso, cacheado
   limites: { sp_total: 66, sp_stat: 32, moves: 4, team: 6 },
+  dano: {
+    rival: null,
+    rivalSet: null,   // null = usar el set más jugado
+    modo: "uno",      // "uno" (cruce) o "meta" (un ataque contra varios)
+    movimiento: null, // el ataque del modo meta
+    setDelMeta: null, // el último set del meta que nos ha dado el servidor
+    top: 12,          // cuántos del meta mirar en la vista "contra el meta"
+    weather: "none",
+    screen: "none",
+    doubles: true,
+    critical: false,
+  },
 };
 
 const EJEMPLO = `Incineroar @ Sitrus Berry
@@ -76,6 +88,15 @@ function pintaHuecos() {
     const hueco = el("div", "hueco" + (indice === estado.seleccion ? " activo" : ""));
     hueco.addEventListener("click", () => seleccionar(indice));
 
+    // Las infracciones traen el índice del miembro (`member` en el informe),
+    // así que se puede señalar el hueco en vez de dejarlo en una lista de
+    // texto que hay que ir casando a ojo.
+    const fallos = (estado.infracciones || []).filter((v) => v.member === indice);
+    if (fallos.length) {
+      hueco.classList.add("infractor");
+      hueco.title = fallos.map((v) => v.message).join("\n");
+    }
+
     const quitar = el("button", "quitar", "×");
     quitar.title = "Quitar";
     quitar.addEventListener("click", (ev) => {
@@ -87,6 +108,31 @@ function pintaHuecos() {
       refrescar();
     });
     hueco.append(quitar);
+
+    const mueve = (destinoIndice) => (ev) => {
+      ev.stopPropagation();
+      const [sacado] = estado.equipo.splice(indice, 1);
+      estado.equipo.splice(destinoIndice, 0, sacado);
+      estado.seleccion = destinoIndice;
+      refrescar();
+    };
+    // Las dos flechas siempre, y la que no se puede usar se queda invisible
+    // pero ocupando: si no, la que queda se desplaza y bailan los huecos.
+    const orden = el("div", "orden");
+    for (const [texto, destinoIndice, titulo] of [
+      ["‹", indice - 1, "Mover a la izquierda"],
+      ["›", indice + 1, "Mover a la derecha"],
+    ]) {
+      const boton = el("button", "mover", texto);
+      boton.title = titulo;
+      if (destinoIndice < 0 || destinoIndice >= estado.equipo.length) {
+        boton.classList.add("invisible");
+      } else {
+        boton.addEventListener("click", mueve(destinoIndice));
+      }
+      orden.append(boton);
+    }
+    hueco.append(orden);
 
     if (especie) {
       const img = el("img");
@@ -110,10 +156,12 @@ function pintaHuecos() {
     const añadir = el("div", "hueco vacio-slot", "+");
     añadir.title = "Añadir un Pokémon";
     añadir.addEventListener("click", () => {
-      const primero = estado.dex.species[0];
-      estado.equipo.push(nuevoMiembro(primero.id));
-      estado.seleccion = estado.equipo.length - 1;
-      refrescar();
+      // Antes metía el primero de la lista (Sneasler) sin preguntar. Ahora
+      // abre el selector, que es lo que uno quería hacer de todos modos.
+      abreSelectorEspecie(null, (v) => {
+        estado.equipo.push(nuevoMiembro(v));
+        ponEspecie(estado.equipo.length - 1, v);
+      });
     });
     destino.append(añadir);
   }
@@ -181,6 +229,40 @@ function porcentaje(tasa) {
   return tasa < 0.001 ? "<0.1 %" : `${(tasa * 100).toFixed(1)} %`;
 }
 
+/**
+ * El set más jugado de una especie, o `null` si de esa no hay datos.
+ *
+ * Lo calcula el servidor con `most_used_set`, el mismo que usa el consejero
+ * al sustituir una especie: el botón y el agente no pueden proponer sets
+ * distintos. Aquí no se arma ningún set a mano.
+ */
+async function setMasUsado(speciesId) {
+  try {
+    const r = await fetch(`/api/species/${encodeURIComponent(speciesId)}/common-set`);
+    if (!r.ok) return null;
+    const set = await r.json();
+    return set && set.moves && set.moves.length ? set : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Pone una especie en un hueco, con el set más jugado si lo hay.
+ *
+ * Cambiar de especie nunca conserva el set del anterior: sus movimientos no
+ * son los de este (mismo criterio que `check_change`). Lo que sí hace es
+ * dejarlo jugable de salida en vez de vacío.
+ */
+async function ponEspecie(indice, speciesId) {
+  const set = await setMasUsado(speciesId);
+  estado.equipo[indice] = set
+    ? { ...set, sp: { ...set.sp }, moves: [...set.moves] }
+    : nuevoMiembro(speciesId);
+  estado.seleccion = indice;
+  await refrescar();
+}
+
 /** Para los `<select>`, que no tienen columna aparte donde poner el %. */
 function etiquetaConUso(nombre, tasa) {
   return tasa ? `${nombre} · ${porcentaje(tasa)}` : nombre;
@@ -202,6 +284,9 @@ async function pintaEditor() {
   const panel = $("#editor");
   if (estado.seleccion === null || !estado.equipo[estado.seleccion]) {
     panel.hidden = true;
+    // Sin editor no hay panel de daño: que un slider de otro sitio no
+    // dispare una petición contra un hueco que ya no está.
+    refrescaDano = () => {};
     return;
   }
   panel.hidden = false;
@@ -215,6 +300,23 @@ async function pintaEditor() {
     especie.types.forEach((t, i) => chapas.append(chipTipo(t, especie.types_es[i])));
     titulo.append(chapas);
   }
+
+  const rellenar = el("button", "secundario relleno", "Set más usado");
+  rellenar.type = "button";
+  rellenar.title = "Pone el set más jugado de esta especie, el mismo que propone el consejero";
+  rellenar.addEventListener("click", async () => {
+    const set = await setMasUsado(miembro.species);
+    if (!set) {
+      // Que no parezca que el botón no hace nada: de esa especie no hay
+      // partidas, y eso es un dato, no un fallo.
+      rellenar.textContent = "de esta especie no hay datos";
+      setTimeout(() => { rellenar.textContent = "Set más usado"; }, 1800);
+      return;
+    }
+    estado.equipo[estado.seleccion] = { ...set, sp: { ...set.sp }, moves: [...set.moves] };
+    await refrescar();
+  });
+  titulo.append(rellenar);
   panel.append(titulo);
 
   // Lo que lleva la gente con ESTA especie: ordena objeto, habilidad,
@@ -231,12 +333,7 @@ async function pintaEditor() {
   campos.append(campo("Pokémon", campoSelector(
     especie ? especie.name : miembro.species,
     "Elegir Pokémon…",
-    () => abreSelectorEspecie(miembro.species, (v) => {
-      // Cambiar de especie no conserva el set del anterior: sus movimientos
-      // no son los de este. Mismo criterio que `check_change` en el núcleo.
-      estado.equipo[estado.seleccion] = nuevoMiembro(v);
-      refrescar();
-    }),
+    () => abreSelectorEspecie(miembro.species, (v) => ponEspecie(estado.seleccion, v)),
   )));
 
   const habilidades = porUso(
@@ -290,6 +387,7 @@ async function pintaEditor() {
   panel.append(caja);
 
   panel.append(pintaSp(miembro, especie));
+  panel.append(pintaDano(miembro));
 }
 
 function seleccionar(indice) {
@@ -302,11 +400,82 @@ function seleccionar(indice) {
 let temporizador = null;
 
 function refrescar() {
+  guardaEquipo();
   pintaHuecos();
   const pintado = pintaEditor();
   clearTimeout(temporizador);
   temporizador = setTimeout(analizar, 350);
   return pintado;
+}
+
+// --- Guardado en el navegador --------------------------------------------
+//
+// El equipo vive en `localStorage`, que es de este navegador y de nadie más:
+// no se manda a ningún sitio. Es lo que ya hacía la página con el equipo
+// pegado —nada salía de aquí— solo que ahora sobrevive a recargar (RNF-08).
+//
+// Todo va envuelto en try/catch porque en ventana privada, o con el
+// almacenamiento bloqueado, leer o escribir **lanza**; y quedarse sin
+// guardado es molesto, pero quedarse sin página es otra cosa.
+
+const CLAVE_ACTUAL = "champions-coach:equipo";
+const CLAVE_GUARDADOS = "champions-coach:equipos";
+
+function leeJSON(clave, porDefecto) {
+  try {
+    const texto = localStorage.getItem(clave);
+    return texto ? JSON.parse(texto) : porDefecto;
+  } catch {
+    return porDefecto;
+  }
+}
+
+function escribeJSON(clave, valor) {
+  try {
+    localStorage.setItem(clave, JSON.stringify(valor));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function guardaEquipo() {
+  escribeJSON(CLAVE_ACTUAL, estado.equipo);
+}
+
+function equiposGuardados() {
+  const guardados = leeJSON(CLAVE_GUARDADOS, {});
+  return guardados && typeof guardados === "object" ? guardados : {};
+}
+
+/**
+ * Recupera el equipo de la última vez.
+ *
+ * Se tira lo que ya no exista en el dex: la BD se regenera con cada `pull` y
+ * una especie puede dejar de ser legal. Mejor perder un hueco que arrastrar
+ * un equipo que el núcleo va a rechazar sin que se entienda por qué.
+ */
+function recuperaEquipo() {
+  const guardado = leeJSON(CLAVE_ACTUAL, []);
+  if (!Array.isArray(guardado)) return [];
+  const vivos = guardado.filter((m) => m && estado.porId.has(m.species));
+  if (vivos.length !== guardado.length) {
+    estado.avisoGuardado =
+      `Me he dejado ${guardado.length - vivos.length} Pokémon del equipo guardado: ` +
+      "ya no están en esta regulación.";
+  }
+  return vivos.slice(0, estado.limites.team);
+}
+
+/**
+ * Pinta en rojo los huecos que incumplen algo.
+ *
+ * Quién incumple lo dice el informe (`member`), no se deduce aquí: la página
+ * no decide qué es legal, solo enseña dónde cae lo que ha dicho el núcleo.
+ */
+function marcaInfractores(legalidad) {
+  estado.infracciones = (legalidad && legalidad.violations) || [];
+  pintaHuecos();
 }
 
 async function analizar() {
@@ -325,7 +494,9 @@ async function analizar() {
       destino.replaceChildren(el("p", "error", "El equipo todavía no es analizable."));
       return;
     }
-    pinta(await r.json());
+    const datos = await r.json();
+    pinta(datos);
+    marcaInfractores(datos.legality);
   } catch (e) {
     destino.replaceChildren(el("p", "error", "Sin servidor: " + e.message));
   }
@@ -352,8 +523,9 @@ async function cargarPaste(texto) {
   }
   estado.equipo = datos.team.members.map((m) => ({ ...m, sp: { ...m.sp } }));
   estado.seleccion = null;
-  pintaHuecos();
+  guardaEquipo();
   pinta(datos);
+  marcaInfractores(datos.legality);
   return true;
 }
 
@@ -415,7 +587,20 @@ async function arrancar() {
   $("#estado").textContent =
     `Regulación ${salud.regulation} · ${salud.species} especies · ${uso}`;
 
-  pintaHuecos();
+  pintaGuardados();
+  estado.equipo = recuperaEquipo();
+  if (estado.avisoGuardado) {
+    const aviso = el("div", "pendiente");
+    aviso.append(el("strong", null, "Al recuperar el equipo:"));
+    aviso.append(el("p", null, estado.avisoGuardado));
+    document.querySelector("main").prepend(aviso);
+  }
+  if (estado.equipo.length) {
+    estado.seleccion = 0;
+    refrescar();
+  } else {
+    pintaHuecos();
+  }
 }
 
 $("#importar").addEventListener("click", () => $("#dlg-importar").showModal());
@@ -428,6 +613,59 @@ $("#ejemplo").addEventListener("click", () => {
   $("#dlg-importar").showModal();
 });
 $("#exportar").addEventListener("click", copiarPaste);
+
+// --- Equipos guardados ----------------------------------------------------
+
+function pintaGuardados(seleccionado) {
+  const sel = $("#equipos");
+  const nombres = Object.keys(equiposGuardados()).sort((a, b) => a.localeCompare(b));
+  sel.replaceChildren();
+  const vacio = el("option", null, nombres.length ? "— equipos guardados —" : "— nada guardado —");
+  vacio.value = "";
+  sel.append(vacio);
+  for (const nombre of nombres) {
+    const op = el("option", null, nombre);
+    op.value = nombre;
+    if (nombre === seleccionado) op.selected = true;
+    sel.append(op);
+  }
+  $("#borrar-equipo").disabled = !sel.value;
+}
+
+$("#guardar").addEventListener("click", () => {
+  if (!estado.equipo.length) return;
+  const nombre = (prompt("¿Con qué nombre lo guardo?") || "").trim();
+  if (!nombre) return;
+  const guardados = equiposGuardados();
+  guardados[nombre] = estado.equipo;
+  if (!escribeJSON(CLAVE_GUARDADOS, guardados)) {
+    alert("Este navegador no me deja guardar (¿ventana privada?).");
+    return;
+  }
+  pintaGuardados(nombre);
+});
+
+$("#equipos").addEventListener("change", () => {
+  const nombre = $("#equipos").value;
+  $("#borrar-equipo").disabled = !nombre;
+  if (!nombre) return;
+  const guardado = equiposGuardados()[nombre];
+  if (!Array.isArray(guardado)) return;
+  // Copia, para que editar el equipo cargado no toque el guardado hasta que
+  // lo vuelvas a guardar tú.
+  estado.equipo = JSON.parse(JSON.stringify(guardado));
+  estado.seleccion = estado.equipo.length ? 0 : null;
+  refrescar();
+});
+
+$("#borrar-equipo").addEventListener("click", () => {
+  const nombre = $("#equipos").value;
+  if (!nombre || !confirm(`¿Borro "${nombre}"? Esto no se deshace.`)) return;
+  const guardados = equiposGuardados();
+  delete guardados[nombre];
+  escribeJSON(CLAVE_GUARDADOS, guardados);
+  pintaGuardados();
+});
 
 arrancar();
 
@@ -461,7 +699,14 @@ function efectoNaturaleza(nature, stat) {
   return 0;
 }
 
-function pintaSp(miembro, especie) {
+/**
+ * Las seis filas de SP de un set.
+ *
+ * `alCambiar` existe porque esto sirve para dos cosas: los SP de tu equipo
+ * (que rehacen el análisis) y los del rival en la calculadora (que solo
+ * rehacen el daño). La rejilla y el tope de 66 son los mismos.
+ */
+function pintaSp(miembro, especie, alCambiar) {
   const caja = el("div", "sp-caja");
   const rejilla = el("div", "sp");
   const aviso = el("p", "restantes");
@@ -513,7 +758,13 @@ function pintaSp(miembro, especie) {
       pintaFinal();
       refrescaAviso();
       clearTimeout(temporizador);
-      temporizador = setTimeout(() => { pintaHuecos(); analizar(); }, 350);
+      // Mover SP es justo cuando uno quiere ver el daño cambiar ("¿aguanta
+      // con 32 en PS?"), así que el panel se repinta también. Con espera:
+      // arrastrando un slider salen decenas de eventos.
+      temporizador = setTimeout(
+        alCambiar || (() => { pintaHuecos(); analizar(); refrescaDano(); }),
+        350,
+      );
     };
 
     rango.addEventListener("input", () => aplica(rango.value));
@@ -643,4 +894,440 @@ function abreSelectorMovimiento(movimientos, valor, alElegir) {
     valor,
     alElegir,
   });
+}
+
+// --- Daño (RF-18 en la web) ----------------------------------------------
+//
+// El cruce contra un rival, en las dos direcciones: en dobles "le quito el
+// 80 %" no se lee sin saber que "me quita el 95 %". El set del rival lo pone
+// el servidor (el más jugado) y se enseña entero: un número de daño sin
+// decir contra qué set es un número que engaña.
+
+let fichaDano = 0;
+
+/**
+ * Repinta **solo** los números del panel de daño.
+ *
+ * La pone `pintaDano` cada vez que se dibuja el editor. Existe para que
+ * mover un slider de SP no tenga que reconstruir medio editor: eso perdería
+ * el arrastre y el foco justo cuando estás afinando.
+ */
+let refrescaDano = () => {};
+
+function pintaDano(miembro) {
+  const caja = el("section", "dano");
+
+  const cabecera = el("div", "dano-cabecera");
+  cabecera.append(el("h3", null, "Daño"));
+
+  cabecera.append(selectorModo());
+
+  const rival = estado.dano.rival || (estado.dex.species[0] && estado.dex.species[0].id);
+  const nombreRival = (estado.porId.get(rival) || {}).name || rival;
+  if (estado.dano.modo === "uno") {
+    cabecera.append(campoSelector(`contra ${nombreRival}`, "contra…", () =>
+      abreSelectorEspecie(rival, (v) => {
+        // Cambiar de rival tira el set a medida: era de otra especie.
+        estado.dano.rival = v;
+        estado.dano.rivalSet = null;
+        refrescar();
+      }),
+    ));
+  } else {
+    cabecera.append(selectorAtaque(miembro));
+    cabecera.append(selector(
+      [
+        { id: "12", name: "los 12 más usados" },
+        { id: "30", name: "los 30 más usados" },
+        { id: "100", name: "los 100 más usados" },
+        { id: "300", name: "todos los que se juegan" },
+      ],
+      String(estado.dano.top),
+      (v) => { estado.dano.top = Number(v) || 12; refrescar(); },
+    ));
+  }
+
+  const mandos = el("div", "dano-mandos");
+  mandos.append(selector(
+    [
+      { id: "none", name: "sin clima" },
+      { id: "sun", name: "Sol" },
+      { id: "rain", name: "Lluvia" },
+      { id: "sand", name: "Tormenta de arena" },
+      { id: "snow", name: "Nieve" },
+    ],
+    estado.dano.weather,
+    (v) => { estado.dano.weather = v || "none"; refrescar(); },
+  ));
+  mandos.append(selector(
+    [
+      { id: "none", name: "sin pantalla" },
+      { id: "reflect", name: "Reflejo" },
+      { id: "lightscreen", name: "Pantalla Luz" },
+      { id: "auroraveil", name: "Velo Aurora" },
+    ],
+    estado.dano.screen,
+    (v) => { estado.dano.screen = v || "none"; refrescar(); },
+  ));
+  mandos.append(interruptor("Crítico", estado.dano.critical, (v) => {
+    estado.dano.critical = v;
+    refrescar();
+  }));
+  mandos.append(interruptor("Dobles", estado.dano.doubles, (v) => {
+    estado.dano.doubles = v;
+    refrescar();
+  }));
+  cabecera.append(mandos);
+  caja.append(cabecera);
+
+  // Los resultados y el editor del rival van **separados a propósito**: los
+  // números se repintan solos cada vez que cambia algo, y si el editor
+  // estuviera dentro se reconstruiría debajo del dedo mientras arrastras su
+  // slider, que es la peor manera de perder un arrastre.
+  const resultados = el("div", "dano-cuerpo");
+  resultados.append(el("p", "vacio", "calculando…"));
+  caja.append(resultados);
+  if (estado.dano.modo === "uno") caja.append(editorRival(rival));
+
+  refrescaDano = () => {
+    // El testigo evita que una respuesta vieja pise a una nueva: al mover un
+    // slider salen varias peticiones y no tienen por qué volver en orden.
+    const mio = ++fichaDano;
+    const peticion = estado.dano.modo === "uno"
+      ? Promise.all([calculaDano(miembro, rival), opcionesDe(rival)]).then(
+          ([datos]) => [pintaCruce(datos), datos],
+        )
+      : calculaContraElMeta(miembro).then((datos) => [pintaContraElMeta(datos), datos]);
+    peticion.then(([nodos, datos]) => {
+      if (mio !== fichaDano) return;
+      resultados.replaceChildren();
+      if (!datos) {
+        resultados.append(el("p", "vacio", "no he podido calcular el daño"));
+        return;
+      }
+      for (const n of nodos) resultados.append(n);
+    });
+  };
+  refrescaDano();
+  return caja;
+}
+
+function interruptor(etiqueta, valor, alCambiar) {
+  const envoltorio = el("label", "interruptor");
+  const casilla = el("input");
+  casilla.type = "checkbox";
+  casilla.checked = !!valor;
+  casilla.addEventListener("change", () => alCambiar(casilla.checked));
+  envoltorio.append(casilla, el("span", null, etiqueta));
+  return envoltorio;
+}
+
+async function calculaDano(miembro, rival) {
+  if (!miembro.moves.length || !rival) return null;
+  try {
+    const r = await fetch("/api/matchup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        member: miembro,
+        rival,
+        rival_set: estado.dano.rivalSet,
+        field: {
+          weather: estado.dano.weather,
+          screen: estado.dano.screen,
+          doubles: estado.dano.doubles,
+          critical: estado.dano.critical,
+        },
+      }),
+    });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+function tablaDano(titulo, golpes) {
+  const bloque = el("div", "dano-bloque");
+  bloque.append(el("h4", null, titulo));
+  if (!golpes.length) {
+    bloque.append(el("p", "vacio", "ningún movimiento que haga daño"));
+    return bloque;
+  }
+  const tabla = el("table", "tabla-dano");
+  const cuerpo = el("tbody");
+  for (const g of golpes) {
+    const fila = el("tr");
+    const tdNombre = celda();
+    tdNombre.append(el("span", null, g.move_name));
+    fila.append(tdNombre);
+    const tdTipo = celda();
+    tdTipo.append(chipTipo(g.type, g.type_es));
+    fila.append(tdTipo);
+    if (g.immune) {
+      const td = celda("no le entra", "suave");
+      td.colSpan = 3;
+      fila.append(td);
+    } else {
+      fila.append(celda(`${g.min}-${g.max}`, "num"));
+      fila.append(celda(`${g.min_percent} - ${g.max_percent} %`, "num fuerte"));
+      fila.append(celda(g.summary, "suave"));
+    }
+    // Lo que ha contado, al alcance del ratón: la cuenta no es una caja negra.
+    fila.title = g.applied.join("\n");
+    cuerpo.append(fila);
+  }
+  tabla.append(cuerpo);
+  bloque.append(tabla);
+  return bloque;
+}
+
+function pieDano(datos) {
+  const pie = el("div", "dano-pie");
+  if (!datos.rival_has_stats) {
+    pie.append(el("p", "aviso", `De ${datos.rival_name} no hay partidas: va sin set, así que `
+      + "solo cuentan sus stats base."));
+    return pie;
+  }
+  // El servidor dice qué set ha usado de verdad; decirlo mal es peor que no
+  // decirlo, porque el número parece respaldado por el meta y no lo está.
+  const origen = datos.using_meta_set ? "el set más jugado" : "el set que has puesto";
+  pie.append(el("p", "suave", `Calculado contra ${origen}: ${datos.rival_summary}`));
+  if (datos.unmodelled.length) {
+    const lista = el("ul", "aviso");
+    for (const a of datos.unmodelled) lista.append(el("li", null, a));
+    pie.append(lista);
+  }
+  return pie;
+}
+
+
+// --- Los dos modos del panel de daño -------------------------------------
+
+function selectorModo() {
+  const grupo = el("div", "modos");
+  for (const [id, etiqueta] of [["uno", "Contra uno"], ["meta", "Contra el meta"]]) {
+    const boton = el("button", "modo" + (estado.dano.modo === id ? " activo" : ""), etiqueta);
+    boton.type = "button";
+    boton.addEventListener("click", () => {
+      estado.dano.modo = id;
+      refrescar();
+    });
+    grupo.append(boton);
+  }
+  return grupo;
+}
+
+/** En el modo meta se elige UN ataque: el de la pregunta "¿a quién tumbo?". */
+function selectorAtaque(miembro) {
+  const opciones = miembro.moves.map((id) => {
+    const ficha = (estado.opciones.get(miembro.species) || SIN_USO).moves.find((m) => m.id === id);
+    return { id, name: ficha ? ficha.name : id, categoria: ficha && ficha.category };
+  }).filter((o) => o.categoria !== "status");
+
+  if (!opciones.length) return el("span", "vacio", "este Pokémon no tiene ataques que hagan daño");
+  if (!opciones.some((o) => o.id === estado.dano.movimiento)) {
+    estado.dano.movimiento = opciones[0].id;
+  }
+  return selector(opciones, estado.dano.movimiento, (v) => {
+    estado.dano.movimiento = v;
+    refrescar();
+  });
+}
+
+function pintaCruce(datos) {
+  if (!datos) return [];
+  // El set del meta se guarda para cuando pulses "A medida": es de donde se
+  // parte, y así no hace falta otra petición.
+  if (datos.using_meta_set) estado.dano.setDelMeta = datos.rival_set;
+  return [
+    tablaDano(`Le haces a ${datos.rival_name}`, datos.outgoing),
+    tablaDano(`${datos.rival_name} te hace`, datos.incoming),
+    pieDano(datos),
+  ];
+}
+
+/**
+ * El set del rival: el más jugado, o uno a medida.
+ *
+ * Al pasar a "a medida" se parte **del más jugado**, no de uno vacío: es el
+ * punto de partida que uno quiere tocar, y además evita calcular contra un
+ * rival sin objeto ni naturaleza sin darse cuenta.
+ */
+function editorRival(rival) {
+  const caja = el("div", "rival-set");
+  const barra = el("div", "rival-barra");
+  barra.append(el("span", "suave", "Set del rival:"));
+
+  for (const [aMedida, etiqueta] of [[false, "El más jugado"], [true, "A medida"]]) {
+    const activo = !!estado.dano.rivalSet === aMedida;
+    const boton = el("button", "modo" + (activo ? " activo" : ""), etiqueta);
+    boton.type = "button";
+    boton.addEventListener("click", async () => {
+      estado.dano.rivalSet = aMedida ? await setDePartida(rival) : null;
+      refrescar();
+    });
+    barra.append(boton);
+  }
+  caja.append(barra);
+
+  if (!estado.dano.rivalSet) return caja;
+
+  const suyo = estado.dano.rivalSet;
+  const especie = estado.porId.get(rival);
+  // Tocar el set del rival repinta los números, no el editor: si se
+  // reconstruyera, se perdería el arrastre del slider a medio camino.
+  const recalcula = () => refrescaDano();
+
+  const campos = el("div", "campos");
+  campos.append(campo("Habilidad", selector(
+    (especie ? especie.abilities : []).map((a, i) => ({
+      id: a,
+      name: (especie.ability_names || especie.abilities)[i],
+    })),
+    suyo.ability,
+    (v) => { suyo.ability = v; recalcula(); },
+    "— ninguna —",
+  )));
+  campos.append(campo("Objeto", creaCombo({
+    opciones: estado.dex.items,
+    valor: suyo.item,
+    vacio: "— sin objeto —",
+    alElegir: (v) => { suyo.item = v; recalcula(); },
+  })));
+  campos.append(campo("Naturaleza", selector(
+    estado.dex.natures.map((n) => ({
+      id: n.id,
+      name: n.up ? `${n.name} (+${STATS_ES[n.up]} / −${STATS_ES[n.down]})` : `${n.name} (neutra)`,
+    })),
+    suyo.nature,
+    (v) => { suyo.nature = v || "serious"; recalcula(); },
+  )));
+  caja.append(campos);
+
+  const movimientos = el("div", "campos");
+  const aprendidos = (estado.opciones.get(rival) || SIN_USO).moves;
+  for (let i = 0; i < estado.limites.moves; i++) {
+    const elegido = suyo.moves[i] || null;
+    const ficha = aprendidos.find((m) => m.id === elegido);
+    movimientos.append(campo(`Movimiento ${i + 1}`, campoSelector(
+      ficha ? ficha.name : elegido,
+      "— vacío —",
+      () => abreSelectorMovimiento(aprendidos, elegido, (v) => {
+        const lista = suyo.moves.slice();
+        if (v) lista[i] = v; else lista.splice(i, 1);
+        suyo.moves = lista.filter(Boolean);
+        recalcula();
+      }),
+    )));
+  }
+  caja.append(movimientos);
+  if (especie) caja.append(pintaSp(suyo, especie, recalcula));
+  return caja;
+}
+
+function pintaContraElMeta(datos) {
+  if (!datos) return [];
+  const bloque = el("div", "dano-bloque meta");
+  const titulo = el("h4");
+  titulo.append(document.createTextNode(`${datos.move_name} contra el meta`));
+  titulo.append(chipTipo(datos.type, datos.type_es));
+  bloque.append(titulo);
+
+  const tabla = el("table", "tabla-dano");
+  const cuerpo = el("tbody");
+  for (const t of datos.targets) {
+    const fila = el("tr");
+    const tdNombre = celda();
+    const img = el("img", "mini");
+    img.src = t.sprite;
+    img.alt = "";
+    img.loading = "lazy";
+    img.addEventListener("error", () => img.remove());
+    tdNombre.append(img, el("span", null, t.name));
+    fila.append(tdNombre);
+
+    const tdTipos = celda();
+    const chapas = el("div", "chapas");
+    t.types.forEach((x, i) => chapas.append(chipTipo(x, t.types_es[i])));
+    tdTipos.append(chapas);
+    fila.append(tdTipos);
+
+    if (t.immune) {
+      const td = celda("no le entra", "suave");
+      td.colSpan = 3;
+      fila.append(td);
+      // Cuánto se juega: con cien filas, es lo que dice a quién hacer caso.
+      fila.append(celda(porcentaje(t.usage), "num suave uso"));
+    } else {
+      fila.append(celda(`${t.min}-${t.max}`, "num"));
+      fila.append(barraDano(t.max_percent));
+      fila.append(celda(t.summary, "suave"));
+      fila.append(celda(porcentaje(t.usage), "num suave uso"));
+    }
+    if (!t.has_stats) fila.title = "de este no hay partidas: va sin set";
+    cuerpo.append(fila);
+  }
+  tabla.append(cuerpo);
+  bloque.append(tabla);
+
+  const pie = el("div", "dano-pie");
+  pie.append(el("p", "suave", "Cada uno con su set más jugado. Ordenados por lo que se llevan."));
+  if (datos.unmodelled.length) {
+    const lista = el("ul", "aviso");
+    for (const a of datos.unmodelled.slice(0, 6)) lista.append(el("li", null, a));
+    pie.append(lista);
+  }
+  return [bloque, pie];
+}
+
+/** El porcentaje como barra: comparar doce números a ojo no se puede. */
+function barraDano(porcentaje) {
+  const td = celda(null, "barra");
+  const marco = el("div", "barra-marco");
+  const relleno = el("div", "barra-relleno");
+  relleno.style.width = `${Math.min(100, porcentaje)}%`;
+  if (porcentaje >= 100) relleno.classList.add("tumba");
+  else if (porcentaje >= 50) relleno.classList.add("media");
+  marco.append(relleno);
+  td.append(marco, el("span", "barra-texto", `${porcentaje} %`));
+  return td;
+}
+
+async function calculaContraElMeta(miembro) {
+  if (!estado.dano.movimiento) return null;
+  try {
+    const r = await fetch("/api/meta-damage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        member: miembro,
+        move: estado.dano.movimiento,
+        top: estado.dano.top,
+        field: {
+          weather: estado.dano.weather,
+          screen: estado.dano.screen,
+          doubles: estado.dano.doubles,
+          critical: estado.dano.critical,
+        },
+      }),
+    });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * El set del que parte "A medida": el más jugado de esa especie.
+ *
+ * Se parte de él y no de uno vacío para no acabar calculando contra un rival
+ * sin objeto ni naturaleza sin darse cuenta. Si ya lo tenemos de la última
+ * respuesta se reutiliza; si no, se pide.
+ */
+async function setDePartida(rival) {
+  const guardado = estado.dano.setDelMeta;
+  if (guardado && guardado.species === rival) return JSON.parse(JSON.stringify(guardado));
+  const delMeta = await setMasUsado(rival);
+  return delMeta || { species: rival, item: null, ability: null, nature: "serious",
+    sp: { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, moves: [], level: 50 };
 }

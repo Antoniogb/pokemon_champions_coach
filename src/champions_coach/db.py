@@ -131,6 +131,20 @@ class SqliteDex:
             )
         return nombres
 
+    def short_descs(self, table: str) -> dict[str, str]:
+        """identificador -> descripción oficial, de objetos o habilidades.
+
+        La calculadora de daño las usa para avisar de lo que no modela: en
+        vez de decir "no sé qué hace rockyhelmet", enseña lo que dice el
+        juego y que decida quien lee.
+        """
+        if table not in ("items", "abilities"):
+            raise DatabaseError(f"esa tabla no tiene descripciones: {table!r}")
+        return {
+            str(fila[0]): str(fila[1] or "")
+            for fila in self._conn.execute(f"SELECT id, short_desc FROM {table}")
+        }
+
     def learnset_of(self, species_id: str) -> list[tuple[str]]:
         """Los movimientos que aprende una especie. Para el editor de la web."""
         return [
@@ -266,7 +280,8 @@ class SqliteDex:
 
     def _load_move(self, move_id: str) -> Move | None:
         fila: Any = self._conn.execute(
-            "SELECT id, name, type, category, power FROM moves WHERE id = ?", (move_id,)
+            "SELECT id, name, type, category, power, target FROM moves WHERE id = ?",
+            (move_id,),
         ).fetchone()
         if fila is None:
             return None
@@ -279,4 +294,5 @@ class SqliteDex:
             type=str(fila["type"]),
             category=cast(Literal["physical", "special", "status"], categoria),
             power=int(fila["power"] or 0),
+            target=str(fila["target"] or ""),
         )

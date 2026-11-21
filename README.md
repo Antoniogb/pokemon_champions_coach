@@ -64,8 +64,40 @@ Abre <http://127.0.0.1:8000>. Puedes montar el equipo ahí mismo —seis huecos
 con sprite, y el editor solo te deja elegir movimientos que esa especie
 aprende— o importar un paste. El análisis se recalcula al tocar cualquier cosa.
 
+Cada hueco trae su **panel de daño**, con dos vistas:
+
+- **Contra uno**: las dos direcciones a la vez —lo que le haces y lo que te
+  hace— porque en dobles una sin la otra no se lee. El rival sale con su set
+  más jugado, y si quieres otro lo editas ahí mismo (objeto, habilidad,
+  naturaleza, SP y movimientos).
+- **Contra el meta**: un ataque tuyo contra los doce más jugados de golpe,
+  con barra y porcentaje. Es la pregunta de verdad al montar equipo: no
+  "cuánto le hago a este" sino "a cuántos los tumbo con esto".
+
+El panel dice siempre con qué set ha calculado y qué no está modelado.
+
 Escucha solo en local: es de un usuario y no tiene login. Las imágenes vienen
 de Showdown; sin red, se ven los nombres.
+
+Cuánto daño hace un golpe (RF-18):
+
+```bash
+uv run python -m champions_coach calc garchomp@lifeorb earthquake incineroar
+```
+
+```
+Garchomp Earthquake contra Incineroar: 151-179 (88.8 - 105.2 %) - lo tumba de un golpe el 31.2 % de las veces
+  cuenta con: pega a varios x0.75, STAB x1.5, eficacia x2, Vida Esfera x1.3
+```
+
+El atacante y el defensor se escriben `especie@objeto:naturaleza`, y lo que
+no digas va por defecto (sin SP, naturaleza neutra, la primera habilidad).
+Admite `--clima`, `--pantalla`, `--critico` e `--individual`; sin eso calcula
+en **dobles**, que es lo que se juega.
+
+Dice siempre dos cosas: con qué ha contado y **qué objeto o habilidad podría
+estar cambiando el número sin estar modelado**. Un número a secas no sirve si
+no sabes qué se ha dejado fuera.
 
 Conversar sobre un equipo:
 
@@ -111,7 +143,7 @@ conversacional y el servicio de cálculo de daño.
 ## Desarrollo
 
 ```bash
-uv run pytest
+uv run python -m pytest
 ```
 
 ```bash
@@ -122,8 +154,33 @@ uv run ruff check . && uv run ruff format --check .
 uv run python -m mypy
 ```
 
-> En Windows, `mypy.exe` puede estar bloqueado por el Control de aplicaciones
-> (error 4551). Invocándolo como módulo funciona, que es como está arriba.
+### Windows: las herramientas se invocan como módulo a propósito
+
+Con **Smart App Control** encendido, Windows bloquea los ejecutables sin
+firmar y da un `os error 4551` que no explica nada. En el entorno del
+proyecto no están firmados ni `mypy.exe` ni `pytest.exe`, que son lanzadores
+que genera el instalador; `python.exe` y `ruff.exe` sí. Por eso todo lo que
+se puede se llama con `python -m`: así no se lanza ningún `.exe` intermedio.
+
+> [!warning] El Python que descarga `uv` tampoco está firmado
+> Si el entorno se crea con `uv venv`, su `python.exe` es un *trampolín* de
+> uv de 46 KB sin firmar, y Smart App Control acaba bloqueándolo: deja de
+> arrancar el proyecto entero, no solo las herramientas. Pasó el 20-11-2026.
+>
+> La salida es crear el entorno con el `venv` de la biblioteca estándar de un
+> Python firmado (el instalador de python.org lo está, por la Python Software
+> Foundation), porque entonces el `python.exe` de dentro es una **copia** del
+> de verdad y hereda su firma:
+>
+> ```bash
+> winget install --id Python.Python.3.12 --exact --scope user
+> "$LOCALAPPDATA/Programs/Python/Python312/python.exe" -m venv .venv
+> .venv/Scripts/python.exe -m pip install -e . pytest ruff mypy httpx
+> ```
+>
+> Después, `uv run` sigue funcionando: reutiliza ese entorno y no lo
+> reconstruye. Comprobar con `Get-AuthenticodeSignature .venv/Scripts/python.exe`,
+> que tiene que decir `Valid`.
 
 Los tests de `tests/test_real_db.py` se saltan si no hay BD. Cuando la hay,
 cotejan contra los datos reales las cosas que están escritas a mano: la tabla

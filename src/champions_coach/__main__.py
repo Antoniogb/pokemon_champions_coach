@@ -22,7 +22,9 @@ from champions_coach.agent.loop import Agent, AgentLimits
 from champions_coach.agent.ollama import OllamaBackend
 from champions_coach.chat import ChatSession
 from champions_coach.config import ConfigError, load_config
+from champions_coach.damage import Combatiente
 from champions_coach.db import DatabaseError, SqliteDex
+from champions_coach.ids import to_id
 from champions_coach.legality import validate_team
 from champions_coach.meta import MetaStats
 from champions_coach.paste import PasteError, parse_team
@@ -88,6 +90,17 @@ def main(argv: list[str] | None = None) -> int:
     web.add_argument("--port", type=int, default=8000)
     web.add_argument("--reload", action="store_true")
 
+    calc = sub.add_parser("calc", help="cuánto daño hace un golpe (RF-18)")
+    calc.add_argument("atacante", help="especie, o `especie@objeto` (p. ej. garchomp@lifeorb)")
+    calc.add_argument("movimiento")
+    calc.add_argument("defensor", help="igual que el atacante")
+    calc.add_argument("--clima", default="none", choices=("none", "sun", "rain", "sand", "snow"))
+    calc.add_argument(
+        "--pantalla", default="none", choices=("none", "reflect", "lightscreen", "auroraveil")
+    )
+    calc.add_argument("--critico", action="store_true")
+    calc.add_argument("--individual", action="store_true", help="1 contra 1, no dobles")
+
     ask = sub.add_parser("ask", help="una pregunta al agente (RF-10)")
     ask.add_argument("pregunta", nargs="+")
     # Los valores por defecto salen de config.toml; estos flags solo lo pisan.
@@ -111,9 +124,85 @@ def main(argv: list[str] | None = None) -> int:
         return _chat(args)
     if args.comando == "web":
         return _web(args)
+    if args.comando == "calc":
+        return _calc(args)
     if args.comando == "ask":
         return _ask(args)
     parser.print_help()
+    return 0
+
+
+# --- calc -----------------------------------------------------------------
+
+
+def _combatiente(dex: SqliteDex, texto: str) -> Combatiente:
+    """`garchomp@lifeorb:jolly` -> un Pokémon listo para calcular.
+
+    Lo que no se diga va en su valor por defecto: sin SP, naturaleza neutra y
+    la primera habilidad de la especie, que es lo que un cálculo rápido
+    quiere. Para algo más fino está la web.
+    """
+    from champions_coach.models import PokemonSet
+
+    resto, _, naturaleza = texto.partition(":")
+    nombre, _, objeto = resto.partition("@")
+    identificador = dex.resolve_species(nombre)
+    if identificador is None:
+        raise ValueError(f"no conozco a {nombre!r}")
+    especie = dex.get_species(identificador)
+    assert especie is not None
+    conjunto = PokemonSet(
+        species=identificador,
+        item=objeto or None,
+        ability=especie.abilities[0] if especie.abilities else None,
+        nature=naturaleza or "serious",
+    )
+    return Combatiente(set=conjunto, species=especie)
+
+
+def _calc(args: argparse.Namespace) -> int:
+    """Un cálculo suelto desde la terminal."""
+    from champions_coach.damage import Campo, calculate
+    from champions_coach.db import SqliteDex
+
+    config = load_config(Path("config.toml"))
+    with SqliteDex(config.sqlite_path) as dex:
+        try:
+            atacante = _combatiente(dex, args.atacante)
+            defensor = _combatiente(dex, args.defensor)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        movimiento = dex.get_move(to_id(args.movimiento))
+        if movimiento is None:
+            print(f"error: no conozco el movimiento {args.movimiento!r}", file=sys.stderr)
+            return 2
+        if dex.learns(atacante.set.species, movimiento.id) is False:
+            # Mismo criterio que el editor de la web: no se calcula daño de
+            # algo que ese Pokémon no puede usar.
+            print(
+                f"error: {atacante.species.name} no aprende {movimiento.name}",
+                file=sys.stderr,
+            )
+            return 2
+
+        campo = Campo(clima=args.clima, pantalla=args.pantalla, dobles=not args.individual)
+        resultado = calculate(
+            atacante,
+            defensor,
+            movimiento,
+            campo,
+            critico=args.critico,
+            descripciones={**dex.short_descs("items"), **dex.short_descs("abilities")},
+        )
+    print(
+        f"{atacante.species.name} {movimiento.name} contra {defensor.species.name}: "
+        f"{resultado.describe()}"
+    )
+    if resultado.applied:
+        print("  cuenta con: " + ", ".join(resultado.applied))
+    for aviso in resultado.unmodelled:
+        print(f"  ojo: {aviso}")
     return 0
 
 

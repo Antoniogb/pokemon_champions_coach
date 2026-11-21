@@ -121,6 +121,10 @@ class Move(BaseModel):
     category: Literal["physical", "special", "status"]
     power: int = Field(default=0, ge=0)
 
+    target: str = ""
+    """A quién apunta (`normal`, `allAdjacentFoes`...). En dobles decide si el
+    movimiento reparte y pega x0.75, así que el cálculo de daño lo necesita."""
+
     @property
     def is_damaging(self) -> bool:
         """Un movimiento de estado no cuenta para la cobertura ofensiva.

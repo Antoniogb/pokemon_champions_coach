@@ -47,7 +47,7 @@ function abreSelector({
   cerrar.type = "button";
   cerrar.className = "secundario";
   cerrar.textContent = "Cerrar";
-  cerrar.addEventListener("click", () => dlg.close());
+  cerrar.addEventListener("click", () => cierra());
 
   const cuenta = document.createElement("span");
   cuenta.className = "selector-cuenta";
@@ -116,9 +116,20 @@ function abreSelector({
   let visibles = [];
   let resaltado = 0;
 
-  function elige(id) {
+  // `showModal` y el foco del buscador arrastran la página hasta donde está
+  // el <dialog>, que se añade al final del body: abrías el selector de un
+  // movimiento y al cerrarlo aparecías 2000px más abajo, en el pie. Se
+  // guarda dónde estabas y se vuelve ahí.
+  const alturaPrevia = window.scrollY;
+
+  function cierra() {
     dlg.close();
     dlg.remove();
+    window.scrollTo({ top: alturaPrevia });
+  }
+
+  function elige(id) {
+    cierra();
     alElegir(id);
   }
 
@@ -187,14 +198,19 @@ function abreSelector({
     }
   });
 
-  dlg.addEventListener("close", () => dlg.remove());
+  // Escape lo cierra por su cuenta, así que la vuelta al sitio va aquí.
+  dlg.addEventListener("close", () => {
+    dlg.remove();
+    window.scrollTo({ top: alturaPrevia });
+  });
   // Por si alguno se quedó atrás: el selector es de usar y tirar, no se
   // acumulan en el documento.
   document.querySelectorAll("dialog.selector").forEach((viejo) => viejo.remove());
   document.body.append(dlg);
   pinta();
   dlg.showModal();
-  busca.focus();
+  busca.focus({ preventScroll: true });
+  window.scrollTo({ top: alturaPrevia });
 }
 
 /** La casilla del editor: enseña lo elegido y abre el selector al pulsarla. */

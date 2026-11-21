@@ -146,7 +146,7 @@ def apply_change(
         especie = resuelta or change.species
 
     if cambia_especie:
-        base = _set_mas_usado(especie, stats)
+        base = most_used_set(especie, stats)
     else:
         base = PokemonSet(
             species=especie,
@@ -212,8 +212,13 @@ def _resumen(exc: ValidationError) -> str:
     return f"{sitio}: {primero['msg']}"
 
 
-def _set_mas_usado(species_id: str, stats: MetaStats | None) -> PokemonSet:
-    """El set más visto de esa especie, o uno vacío si no hay datos."""
+def most_used_set(species_id: str, stats: MetaStats | None) -> PokemonSet:
+    """El set más visto de esa especie, o uno vacío si no hay datos.
+
+    Lo usan dos sitios: sustituir una especie (aquí al lado) y el botón de la
+    web que rellena un hueco. **Son el mismo set a propósito**: lo que te
+    propone el consejero y lo que te pone el botón no pueden discrepar.
+    """
     if stats is None or not stats.available or stats.entry(species_id) is None:
         return PokemonSet(species=species_id)
     habilidades = stats.options(species_id, "ability", limit=1)

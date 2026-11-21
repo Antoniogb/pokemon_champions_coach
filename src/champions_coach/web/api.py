@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -21,13 +21,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from champions_coach import __version__
 from champions_coach.advisor import POPULARITY_NAMES_ES, CandidateList, find_candidates
-from champions_coach.change import Change, ChangeReport, check_change
+from champions_coach.change import Change, ChangeReport, check_change, most_used_set
 from champions_coach.config import Config, load_config
+from champions_coach.damage import Campo, Combatiente, calculate
 from champions_coach.db import DatabaseError, SqliteDex
 from champions_coach.ids import to_id
 from champions_coach.legality import LegalityReport, validate_team
 from champions_coach.meta import MetaStats
-from champions_coach.models import Move, Team
+from champions_coach.models import Move, PokemonSet, Team
 from champions_coach.natures import NATURES
 from champions_coach.paste import ExportNames, PasteError, export_team, parse_team
 from champions_coach.regulation import Regulation
@@ -184,6 +185,138 @@ class TeamIn(BaseModel):
 
     team: Team
     top: int = Field(default=15, ge=1, le=50)
+
+
+class FieldIn(BaseModel):
+    """Las condiciones de la mesa, tal y como las marca la página."""
+
+    model_config = ConfigDict(frozen=True)
+
+    weather: Literal["none", "sun", "rain", "sand", "snow"] = "none"
+    screen: Literal["none", "reflect", "lightscreen", "auroraveil"] = "none"
+    """La pantalla es la del que recibe el golpe, sea quien sea."""
+
+    doubles: bool = True
+    critical: bool = False
+
+
+class MatchupIn(BaseModel):
+    """Un miembro del equipo contra un rival."""
+
+    member: PokemonSet
+    rival: str
+    """Especie del rival."""
+
+    rival_set: PokemonSet | None = None
+    """El set del rival, si se quiere uno concreto.
+
+    Sin esto manda el más jugado, que es el buen valor por defecto: nadie
+    quiere rellenar un set entero para ver un número. Pero el que sabe contra
+    qué quiere calcular tiene que poder decirlo, porque el rival de verdad
+    casi nunca es la media.
+    """
+
+    field: FieldIn = FieldIn()
+
+
+class MetaDamageIn(BaseModel):
+    """Un ataque concreto contra lo que más se juega."""
+
+    member: PokemonSet
+    move: str
+    field: FieldIn = FieldIn()
+    top: int = Field(default=12, ge=1, le=300)
+    """Cuántos del meta mirar. El tope da para todos los que tienen partidas
+    (287 en M-C), porque el coste es lineal y pequeño: son consultas a una
+    SQLite local y aritmética entera, no una llamada por Pokémon a ningún
+    sitio."""
+
+
+class MetaHitOut(BaseModel):
+    """Lo que ese ataque le hace a un Pokémon del meta."""
+
+    model_config = ConfigDict(frozen=True)
+
+    species: str
+    name: str
+    sprite: str
+    types: tuple[str, ...]
+    types_es: tuple[str, ...]
+    usage: float | None
+    has_stats: bool
+    min: int
+    max: int
+    min_percent: float
+    max_percent: float
+    summary: str
+    immune: bool
+
+
+class MetaDamageOut(BaseModel):
+    """El mismo golpe contra varios a la vez, para comparar de un vistazo."""
+
+    model_config = ConfigDict(frozen=True)
+
+    move: str
+    move_name: str
+    type: str
+    type_es: str
+    category: str
+    targets: tuple[MetaHitOut, ...]
+    unmodelled: tuple[str, ...]
+
+
+class HitOut(BaseModel):
+    """Un golpe concreto, ya calculado."""
+
+    model_config = ConfigDict(frozen=True)
+
+    move: str
+    move_name: str
+    type: str
+    type_es: str
+    category: str
+    min: int
+    max: int
+    min_percent: float
+    max_percent: float
+    summary: str
+    applied: tuple[str, ...]
+    immune: bool
+
+
+class MatchupOut(BaseModel):
+    """El cruce entero: lo que haces y lo que te hacen.
+
+    En dobles las dos direcciones importan igual, así que van juntas y con el
+    mismo formato: comparar "le quito el 80 %" con "me quita el 95 %" es
+    media decisión de equipo.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    rival: str
+    rival_name: str
+    rival_set: PokemonSet
+    """El set con el que se ha calculado. Si no se enseña, el número engaña."""
+
+    rival_has_stats: bool
+    """`False` si de ese rival no hay partidas: el set es el vacío."""
+
+    using_meta_set: bool
+    """`True` si el set lo ha puesto el servidor; `False` si lo mandó la página."""
+
+    rival_summary: str
+    """El set del rival en una línea y con nombres de verdad.
+
+    Lo arma el servidor porque es quien tiene `display_names`: que la página
+    tradujera identificadores a mano es justo la duplicación que ya mordió en
+    RF-02 con los nombres de especie.
+    """
+
+    outgoing: tuple[HitOut, ...]
+    incoming: tuple[HitOut, ...]
+    unmodelled: tuple[str, ...]
 
 
 class Health(BaseModel):
@@ -378,6 +511,183 @@ def get_app(config: Config | None = None) -> FastAPI:
             abilities=tasas["ability"],
             natures=naturalezas,
             spreads_seen=vistos,
+        )
+
+    @app.get("/api/species/{species_id}/common-set")
+    def set_comun(species_id: str) -> PokemonSet:
+        """El set más jugado de esa especie, para el botón de rellenar.
+
+        Lo calcula `most_used_set`, el mismo que usa `apply_change` cuando el
+        consejero sustituye una especie: el botón de la web y lo que te
+        propone el agente no pueden decir cosas distintas.
+
+        Si de esa especie no hay estadísticas, devuelve el set vacío. La web
+        lo nota porque no trae movimientos.
+        """
+        resuelto = dex.resolve_species(species_id)
+        if resuelto is None:
+            raise HTTPException(status_code=404, detail=f"no conozco {species_id!r}")
+        return most_used_set(resuelto, stats)
+
+    @app.post("/api/matchup")
+    def cruce(entrada: MatchupIn) -> MatchupOut:
+        """Cuánto daño os hacéis este miembro y un rival del meta.
+
+        El set del rival **no lo manda la página**: lo pone `most_used_set`,
+        el mismo que usa el consejero. Así el número no depende de lo que
+        alguien se imagine que lleva el rival, y además se devuelve entero
+        para que se vea con qué se ha calculado.
+        """
+        rival_id = dex.resolve_species(entrada.rival)
+        if rival_id is None:
+            raise HTTPException(status_code=404, detail=f"no conozco {entrada.rival!r}")
+        mia = dex.get_species(entrada.member.species)
+        suya = dex.get_species(rival_id)
+        if mia is None or suya is None:
+            raise HTTPException(status_code=404, detail="esa especie no está en la regulación")
+
+        del_meta = most_used_set(rival_id, stats)
+        set_rival = entrada.rival_set or del_meta
+        if entrada.rival_set is not None and entrada.rival_set.species != rival_id:
+            raise HTTPException(status_code=422, detail="el set del rival no es de esa especie")
+        campo = Campo(
+            clima=entrada.field.weather,
+            pantalla=entrada.field.screen,
+            dobles=entrada.field.doubles,
+        )
+        textos = {**dex.short_descs("items"), **dex.short_descs("abilities")}
+        yo = Combatiente(set=entrada.member, species=mia)
+        el = Combatiente(set=set_rival, species=suya)
+
+        avisos: list[str] = []
+
+        def golpes(atacante: Combatiente, defensor: Combatiente) -> tuple[HitOut, ...]:
+            salida = []
+            for move_id in atacante.set.moves:
+                movimiento = dex.get_move(move_id)
+                if movimiento is None or movimiento.category == "status":
+                    continue
+                r = calculate(
+                    atacante,
+                    defensor,
+                    movimiento,
+                    campo,
+                    critico=entrada.field.critical,
+                    descripciones=textos,
+                )
+                avisos.extend(r.unmodelled)
+                salida.append(
+                    HitOut(
+                        move=movimiento.id,
+                        move_name=nombres_mov.get(movimiento.id, movimiento.name),
+                        type=movimiento.type,
+                        type_es=TYPE_NAMES_ES.get(movimiento.type, movimiento.type),
+                        category=movimiento.category,
+                        min=r.min,
+                        max=r.max,
+                        min_percent=r.min_percent,
+                        max_percent=r.max_percent,
+                        summary=r.resumen_ko,
+                        applied=r.applied,
+                        immune=r.immune,
+                    )
+                )
+            # De lo que más quita a lo que menos: es el orden en que se mira.
+            return tuple(sorted(salida, key=lambda h: -h.max))
+
+        nombres_mov = dex.display_names("moves")
+        etiquetas = {
+            **dex.display_names("items"),
+            **dex.display_names("abilities"),
+            **{clave: clave.capitalize() for clave in NATURES},
+        }
+        resumen = " · ".join(
+            etiquetas.get(x, x) for x in (set_rival.item, set_rival.ability, set_rival.nature) if x
+        )
+        return MatchupOut(
+            rival=rival_id,
+            rival_name=dex.display_names("species").get(rival_id, suya.name),
+            rival_set=set_rival,
+            rival_has_stats=bool(del_meta.moves),
+            using_meta_set=entrada.rival_set is None,
+            rival_summary=resumen,
+            outgoing=golpes(yo, el),
+            incoming=golpes(el, yo),
+            unmodelled=tuple(dict.fromkeys(avisos)),
+        )
+
+    @app.post("/api/meta-damage")
+    def dano_contra_el_meta(entrada: MetaDamageIn) -> MetaDamageOut:
+        """Un ataque concreto contra los que más se juegan, de golpe.
+
+        Es la pregunta de verdad al montar un equipo: no "cuánto le hago a
+        este", sino "a cuántos del meta los tumbo con esto". Cada rival va
+        con su set más jugado, igual que en el cruce de uno contra uno.
+        """
+        mia = dex.get_species(entrada.member.species)
+        movimiento = dex.get_move(entrada.move)
+        if mia is None:
+            raise HTTPException(status_code=404, detail=f"no conozco {entrada.member.species!r}")
+        if movimiento is None:
+            raise HTTPException(status_code=404, detail=f"no conozco {entrada.move!r}")
+        if movimiento.category == "status":
+            raise HTTPException(status_code=422, detail=f"{movimiento.name} no hace daño")
+
+        campo = Campo(
+            clima=entrada.field.weather,
+            pantalla=entrada.field.screen,
+            dobles=entrada.field.doubles,
+        )
+        textos = {**dex.short_descs("items"), **dex.short_descs("abilities")}
+        nombres = dex.display_names("species")
+        yo = Combatiente(set=entrada.member, species=mia)
+
+        avisos: list[str] = []
+        objetivos = []
+        for entrada_meta in stats.top(entrada.top):
+            especie = dex.get_species(entrada_meta.species_id)
+            if especie is None:
+                # Está en las estadísticas pero no en esta regulación.
+                continue
+            suyo = most_used_set(entrada_meta.species_id, stats)
+            r = calculate(
+                yo,
+                Combatiente(set=suyo, species=especie),
+                movimiento,
+                campo,
+                critico=entrada.field.critical,
+                descripciones=textos,
+            )
+            avisos.extend(r.unmodelled)
+            nombre = nombres.get(especie.id, especie.name)
+            objetivos.append(
+                MetaHitOut(
+                    species=especie.id,
+                    name=nombre,
+                    sprite=sprite_url(nombre),
+                    types=especie.types,
+                    types_es=tuple(TYPE_NAMES_ES.get(x, x) for x in especie.types),
+                    usage=entrada_meta.usage,
+                    has_stats=bool(suyo.moves),
+                    min=r.min,
+                    max=r.max,
+                    min_percent=r.min_percent,
+                    max_percent=r.max_percent,
+                    summary=r.resumen_ko,
+                    immune=r.immune,
+                )
+            )
+        # Del que peor lo pasa al que mejor: así se ve de un vistazo a quién
+        # tumbas y quién se te queda.
+        objetivos.sort(key=lambda o: -o.max_percent)
+        return MetaDamageOut(
+            move=movimiento.id,
+            move_name=dex.display_names("moves").get(movimiento.id, movimiento.name),
+            type=movimiento.type,
+            type_es=TYPE_NAMES_ES.get(movimiento.type, movimiento.type),
+            category=movimiento.category,
+            targets=tuple(objetivos),
+            unmodelled=tuple(dict.fromkeys(avisos)),
         )
 
     @app.post("/api/analyze-team")

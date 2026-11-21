@@ -17,7 +17,9 @@ warnings.filterwarnings("ignore", message=".*httpx.*")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from champions_coach.change import most_used_set  # noqa: E402
 from champions_coach.config import load_config  # noqa: E402
+from champions_coach.meta import MetaStats  # noqa: E402
 from champions_coach.natures import NATURES  # noqa: E402
 from champions_coach.typechart import TYPE_NAMES_ES, TYPES  # noqa: E402
 from champions_coach.web.api import get_app  # noqa: E402
@@ -352,3 +354,190 @@ def test_el_dex_trae_todo_lo_que_la_pagina_espera(cliente: TestClient) -> None:
         "formula",
     }
     assert esperados <= set(cliente.get("/api/dex").json())
+
+
+def test_el_set_mas_usado_es_el_mismo_que_propone_el_consejero(cliente: TestClient) -> None:
+    """El botón de la web no arma su propio set: llama al del núcleo.
+
+    Si esto se separara, la web y el agente te dirían cosas distintas sobre
+    el mismo Pokémon.
+    """
+    desde_la_api = cliente.get("/api/species/incineroar/common-set").json()
+
+    config = load_config(RAIZ / "config.toml")
+    with MetaStats(config.sqlite_path) as stats:
+        del_nucleo = most_used_set("incineroar", stats).model_dump(mode="json", by_alias=True)
+
+    assert desde_la_api == del_nucleo
+    assert desde_la_api["moves"], "de Incineroar hay partidas de sobra"
+    assert desde_la_api["ability"] == "intimidate"
+
+
+def test_el_set_mas_usado_de_algo_que_no_existe(cliente: TestClient) -> None:
+    assert cliente.get("/api/species/pikablu/common-set").status_code == 404
+
+
+def test_el_cruce_calcula_las_dos_direcciones(cliente: TestClient) -> None:
+    """En dobles importa igual lo que haces que lo que te hacen."""
+    r = cliente.post(
+        "/api/matchup",
+        json={
+            "member": {
+                "species": "garchomp",
+                "item": "lifeorb",
+                "ability": "roughskin",
+                "nature": "jolly",
+                "sp": {"hp": 2, "atk": 32, "spe": 32},
+                "moves": ["earthquake", "dragonclaw", "protect"],
+            },
+            "rival": "incineroar",
+        },
+    )
+    assert r.status_code == 200
+    datos = r.json()
+
+    assert datos["rival_name"] == "Incineroar"
+    assert datos["rival_has_stats"]
+    assert datos["rival_summary"], "hay que decir con qué set se ha calculado"
+
+    # Protección no hace daño, así que no aparece: de tres movimientos, dos golpes.
+    assert {g["move"] for g in datos["outgoing"]} == {"earthquake", "dragonclaw"}
+    assert datos["incoming"], "el rival también pega"
+
+    # De lo que más quita a lo que menos, en las dos direcciones.
+    for lado in ("outgoing", "incoming"):
+        maximos = [g["max"] for g in datos[lado]]
+        assert maximos == sorted(maximos, reverse=True)
+
+
+def test_el_cruce_usa_el_set_mas_jugado_del_rival(cliente: TestClient) -> None:
+    """El set del rival no lo manda la página: lo pone el núcleo.
+
+    Si lo mandara, el número dependería de lo que alguien se imagine que
+    lleva el rival, y dos personas verían cosas distintas.
+    """
+    cuerpo = {
+        "member": {"species": "garchomp", "moves": ["earthquake"]},
+        "rival": "incineroar",
+    }
+    datos = cliente.post("/api/matchup", json=cuerpo).json()
+    config = load_config(RAIZ / "config.toml")
+    with MetaStats(config.sqlite_path) as stats:
+        esperado = most_used_set("incineroar", stats)
+    assert datos["rival_set"] == esperado.model_dump(mode="json", by_alias=True)
+
+
+def test_el_critico_pega_mas(cliente: TestClient) -> None:
+    def maximo(**campo: object) -> int:
+        datos = cliente.post(
+            "/api/matchup",
+            json={
+                "member": {"species": "garchomp", "moves": ["earthquake"]},
+                "rival": "incineroar",
+                "field": campo,
+            },
+        ).json()
+        return int(datos["outgoing"][0]["max"])
+
+    assert maximo(critical=True) > maximo()
+
+
+def test_el_cruce_contra_alguien_que_no_existe(cliente: TestClient) -> None:
+    r = cliente.post(
+        "/api/matchup",
+        json={"member": {"species": "garchomp", "moves": ["earthquake"]}, "rival": "pikablu"},
+    )
+    assert r.status_code == 404
+
+
+def test_el_rival_puede_llevar_el_set_que_tu_le_pongas(cliente: TestClient) -> None:
+    """El set del meta es el valor por defecto, no una imposición."""
+    miembro = {"species": "garchomp", "moves": ["earthquake"], "sp": {"atk": 32}}
+
+    del_meta = cliente.post("/api/matchup", json={"member": miembro, "rival": "incineroar"}).json()
+    assert del_meta["using_meta_set"]
+
+    tocho = {
+        "species": "incineroar",
+        "ability": "intimidate",
+        "nature": "impish",
+        "sp": {"hp": 32, "def": 32},
+        "moves": ["flareblitz"],
+    }
+    a_medida = cliente.post(
+        "/api/matchup",
+        json={"member": miembro, "rival": "incineroar", "rival_set": tocho},
+    ).json()
+
+    assert not a_medida["using_meta_set"]
+    assert a_medida["rival_set"]["sp"]["def"] == 32
+    # Más Defensa, menos daño: el set que se manda es el que se usa.
+    assert a_medida["outgoing"][0]["max"] < del_meta["outgoing"][0]["max"]
+
+
+def test_el_set_del_rival_tiene_que_ser_de_esa_especie(cliente: TestClient) -> None:
+    """Si no, calcularías los SP de uno con las stats base de otro."""
+    r = cliente.post(
+        "/api/matchup",
+        json={
+            "member": {"species": "garchomp", "moves": ["earthquake"]},
+            "rival": "incineroar",
+            "rival_set": {"species": "rillaboom"},
+        },
+    )
+    assert r.status_code == 422
+
+
+def test_un_ataque_contra_todo_el_meta(cliente: TestClient) -> None:
+    datos = cliente.post(
+        "/api/meta-damage",
+        json={
+            "member": {"species": "garchomp", "sp": {"atk": 32}, "moves": ["earthquake"]},
+            "move": "earthquake",
+            "top": 10,
+        },
+    ).json()
+
+    assert datos["move_name"] == "Earthquake"
+    assert len(datos["targets"]) <= 10
+    assert all(t["sprite"].startswith("https://") for t in datos["targets"])
+
+    # De lo que más se lleva a lo que menos: es el orden en que se mira.
+    porcentajes = [t["max_percent"] for t in datos["targets"]]
+    assert porcentajes == sorted(porcentajes, reverse=True)
+
+    # Los que vuelan no reciben Terremoto, y eso tiene que verse.
+    voladores = [t for t in datos["targets"] if "flying" in t["types"]]
+    for t in voladores:
+        assert t["immune"] and t["max"] == 0, t["name"]
+
+
+def test_contra_el_meta_con_un_movimiento_de_estado(cliente: TestClient) -> None:
+    r = cliente.post(
+        "/api/meta-damage",
+        json={
+            "member": {"species": "garchomp", "moves": ["protect"]},
+            "move": "protect",
+        },
+    )
+    assert r.status_code == 422
+
+
+def test_contra_el_meta_admite_pedir_muchos(cliente: TestClient) -> None:
+    """Cien caben de sobra: el coste es lineal y chico (70 ms medidos)."""
+    datos = cliente.post(
+        "/api/meta-damage",
+        json={
+            "member": {"species": "garchomp", "sp": {"atk": 32}, "moves": ["earthquake"]},
+            "move": "earthquake",
+            "top": 300,
+        },
+    ).json()
+    # No hay 300: solo tienen partidas los que las tienen, y eso es un dato.
+    assert 100 < len(datos["targets"]) < 300
+    assert all(t["usage"] is not None for t in datos["targets"])
+    # La lista va por daño, no por uso, así que en la cola hay gente que casi
+    # nadie lleva. Por eso la tabla enseña el % de uso: sin él no se sabe a
+    # quién hacer caso.
+    usos = [t["usage"] for t in datos["targets"]]
+    assert min(usos) < 0.01, "la cola del meta es gente que casi nadie lleva"
