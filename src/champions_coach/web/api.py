@@ -10,6 +10,7 @@ hubieran sido texto, habría que parsearlos aquí.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
@@ -23,24 +24,47 @@ from champions_coach import __version__
 from champions_coach.advisor import POPULARITY_NAMES_ES, CandidateList, find_candidates
 from champions_coach.change import Change, ChangeReport, check_change, most_used_set
 from champions_coach.config import Config, load_config
-from champions_coach.damage import Campo, Combatiente, calculate
+from champions_coach.damage import Campo, Combatiente, DamageResult, calculate
 from champions_coach.db import DatabaseError, SqliteDex
 from champions_coach.ids import to_id
 from champions_coach.legality import LegalityReport, validate_team
 from champions_coach.meta import MetaStats
-from champions_coach.models import Move, PokemonSet, Team
+from champions_coach.models import Move, PokemonSet, Species, Team
 from champions_coach.natures import NATURES
 from champions_coach.paste import ExportNames, PasteError, export_team, parse_team
+from champions_coach.preview import Golpe, team_preview
 from champions_coach.regulation import Regulation
 from champions_coach.reports.meta import MetaReport, meta_report
 from champions_coach.reports.roles import RoleReport, role_report
+from champions_coach.reports.synergy import synergy_report
 from champions_coach.reports.types import TypeReport, type_report
 from champions_coach.session import MAX_CANDIDATOS, MAX_ROLES_CON_CANDIDATOS
 from champions_coach.sp import hp_stat, other_stat
+from champions_coach.speeds import SpeedOptions, final_speed, speed_caveats, speed_table
 from champions_coach.sprites import sprite_url
 from champions_coach.typechart import TYPE_NAMES_ES, TYPES
 
 ESTATICOS = Path(__file__).parent / "static"
+
+CAPACIDADES = (
+    "rivals",
+    "preview-leads",
+    "team-guide",
+)
+"""Lo que esta API sabe hacer, para que la página pueda comprobarlo al abrir.
+
+Los estáticos se leen del disco en cada petición y el Python no: si dejas un
+servidor levantado de antes, la página es nueva y la API es vieja. Eso ya ha
+pasado tres veces, y las dos primeras se notaban porque faltaba un campo en
+`/api/dex`, que la página sí comprobaba. La tercera no: añadir un campo de
+*entrada* (`rivals`) no cambia ninguna respuesta, y Pydantic se traga lo que
+no conoce sin rechistar, así que el servidor viejo contestaba con el meta
+tan tranquilo. De ahí esta lista: un nombre por cosa que la página necesita
+que la API entienda, se mire como se mire desde fuera.
+
+Al añadir algo que la página vaya a usar, se añade aquí y en `CAPACIDADES`
+de `app.js`.
+"""
 
 
 class PasteIn(BaseModel):
@@ -178,6 +202,7 @@ class DexOut(BaseModel):
     natures: tuple[NatureOut, ...]
     limits: dict[str, int]
     formula: FormulaOut
+    features: tuple[str, ...] = CAPACIDADES
 
 
 class TeamIn(BaseModel):
@@ -220,16 +245,30 @@ class MatchupIn(BaseModel):
 
 
 class MetaDamageIn(BaseModel):
-    """Un ataque concreto contra lo que más se juega."""
+    """Un ataque contra lo que más se juega, o lo que el meta te hace a ti."""
 
     member: PokemonSet
-    move: str
+    direction: Literal["outgoing", "incoming"] = "outgoing"
+    """`outgoing`: un ataque tuyo contra cada uno. `incoming`: el mejor golpe
+    de cada uno contra ti.
+
+    En la que entra no se elige movimiento: lo que quieres saber es **con qué
+    te pega más fuerte cada uno**, no qué pasa si usa el que tú elijas.
+    """
+
+    move: str | None = None
+    """El ataque tuyo. Solo hace falta en `outgoing`."""
     field: FieldIn = FieldIn()
     top: int = Field(default=12, ge=1, le=300)
     """Cuántos del meta mirar. El tope da para todos los que tienen partidas
     (287 en M-C), porque el coste es lineal y pequeño: son consultas a una
     SQLite local y aritmética entera, no una llamada por Pokémon a ningún
     sitio."""
+
+    rivals: tuple[str, ...] | None = Field(default=None, max_length=6)
+    """Rivales concretos en vez del meta. Es lo que usa el team preview:
+    allí ya has puesto sus seis y la pregunta no es "¿a cuántos del meta?"
+    sino "¿a cuántos de **estos**?". Si viene, `top` se ignora."""
 
 
 class MetaHitOut(BaseModel):
@@ -240,6 +279,13 @@ class MetaHitOut(BaseModel):
     species: str
     name: str
     sprite: str
+    move: str
+    move_name: str
+    """El movimiento del golpe. En `incoming` es el que más le pega a tu
+    Pokémon de los que ese rival lleva de verdad."""
+
+    move_type: str
+    move_type_es: str
     types: tuple[str, ...]
     types_es: tuple[str, ...]
     usage: float | None
@@ -249,16 +295,25 @@ class MetaHitOut(BaseModel):
     min_percent: float
     max_percent: float
     summary: str
+    hits: int
+    """Golpes para tumbar en el peor caso. 0 si no mata nunca."""
+
+    ohko_chance: float
+    """Qué parte de las 16 tiradas lo tumba de un golpe, en tanto por ciento."""
+
     immune: bool
 
 
 class MetaDamageOut(BaseModel):
-    """El mismo golpe contra varios a la vez, para comparar de un vistazo."""
+    """Varios golpes a la vez, para comparar de un vistazo."""
 
     model_config = ConfigDict(frozen=True)
 
+    direction: Literal["outgoing", "incoming"]
     move: str
     move_name: str
+    """En `incoming` queda vacío: cada fila lleva el suyo."""
+
     type: str
     type_es: str
     category: str
@@ -283,6 +338,29 @@ class HitOut(BaseModel):
     summary: str
     applied: tuple[str, ...]
     immune: bool
+
+
+class SpeedSideOut(BaseModel):
+    """La Velocidad de uno de los dos, y de dónde sale."""
+
+    model_config = ConfigDict(frozen=True)
+
+    speed: int
+    base_speed: int
+    applied: tuple[str, ...]
+    caveats: tuple[str, ...]
+
+
+class SpeedDuelOut(BaseModel):
+    """Quién mueve antes de los dos. En dobles, media pelea."""
+
+    model_config = ConfigDict(frozen=True)
+
+    mine: SpeedSideOut
+    rival: SpeedSideOut
+    faster: Literal["mine", "rival", "tie"]
+    difference: int
+    """Lo que te saca o le sacas. 0 si empatáis."""
 
 
 class MatchupOut(BaseModel):
@@ -316,7 +394,182 @@ class MatchupOut(BaseModel):
 
     outgoing: tuple[HitOut, ...]
     incoming: tuple[HitOut, ...]
+    speed: SpeedDuelOut
     unmodelled: tuple[str, ...]
+
+
+class SpeedsIn(BaseModel):
+    """Tu equipo contra el meta, por velocidad."""
+
+    team: Team
+    top: int = Field(default=20, ge=0, le=300)
+    """Cuántos del meta meter en la tabla. 0 = solo tu equipo."""
+
+    rivals: tuple[str, ...] | None = Field(default=None, max_length=6)
+    """Rivales concretos en vez del meta, para el team preview. Si viene,
+    `top` se ignora: ahí la lista ya la has puesto tú."""
+
+    stage: int = Field(default=0, ge=-6, le=6)
+    tailwind: bool = False
+    paralysed: bool = False
+    trick_room: bool = False
+
+
+class SpeedRowOut(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    species: str
+    name: str
+    sprite: str
+    speed: int
+    base_speed: int
+    mine: bool
+    applied: tuple[str, ...]
+    caveats: tuple[str, ...]
+    usage: float | None
+    tied_with: tuple[str, ...]
+
+
+class SpeedsOut(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    rows: tuple[SpeedRowOut, ...]
+    trick_room: bool
+
+
+class PreviewIn(BaseModel):
+    """Tus seis contra los seis del rival, para el team preview."""
+
+    team: Team
+    rivals: tuple[str, ...] = Field(min_length=1, max_length=6)
+    """Especies del rival. Cada una se calcula con su set más jugado."""
+
+    field: FieldIn = FieldIn()
+    bring: int = Field(default=4, ge=1, le=6)
+
+
+class PreviewHitOut(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    move_name: str
+    move_type: str
+    move_type_es: str
+    percent: float
+    hits: int
+
+
+class PreviewPairOut(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    mine: str
+    theirs: str
+    verdict: Literal["gano", "pierdo", "justo"]
+    outgoing: PreviewHitOut | None
+    incoming: PreviewHitOut | None
+    my_speed: int
+    their_speed: int
+
+
+class PreviewSlotOut(BaseModel):
+    """Uno de los tuyos, con su cuenta de cruces."""
+
+    model_config = ConfigDict(frozen=True)
+
+    species: str
+    name: str
+    sprite: str
+    wins: int
+    losses: int
+    evens: int
+    score: int
+    bring: bool
+
+
+class GuideMemberOut(BaseModel):
+    """Un miembro en la guía de uso. Los tipos van como identificador.
+
+    La página ya tiene la tabla de nombres en `/api/dex`, así que mandar
+    "fire" y que ella escriba "Fuego" evita tener dos listas de nombres que
+    se puedan desincronizar.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    member: int
+    species: str
+    name: str
+    sprite: str
+    types: tuple[str, ...]
+    roles_es: tuple[str, ...]
+    speed: int
+    switch_into: tuple[str, ...]
+    immune_to: tuple[str, ...]
+    weak_to: tuple[str, ...]
+    quad_to: tuple[str, ...]
+    threatens: tuple[str, ...]
+
+
+class GuidePairOut(BaseModel):
+    """Dos del equipo y qué se aportan."""
+
+    model_config = ConfigDict(frozen=True)
+
+    a: int
+    b: int
+    name_a: str
+    name_b: str
+    sprite_a: str
+    sprite_b: str
+    a_covers_b: tuple[str, ...]
+    b_covers_a: tuple[str, ...]
+    shared: tuple[str, ...]
+    shared_quad: tuple[str, ...]
+    together: float | None
+    speed_a: int
+    speed_b: int
+    score: int
+
+
+class GuideOut(BaseModel):
+    """Guía de uso del equipo (RF-26)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    members: tuple[GuideMemberOut, ...]
+    pairs: tuple[GuidePairOut, ...]
+    core: tuple[int, int] | None
+    speed_order: tuple[int, ...]
+    missing_roles: tuple[str, ...]
+    """Roles que no cubre nadie, del informe de roles. Lo que te falta jugar."""
+
+    uncovered: tuple[str, ...]
+    """Tipos a los que nadie pega súper eficaz."""
+
+    unchecked: tuple[str, ...]
+
+
+class PreviewLeadOut(BaseModel):
+    """Una pareja de salida. Las listas son especies **suyas**."""
+
+    model_config = ConfigDict(frozen=True)
+
+    pair: tuple[str, str]
+    covered: tuple[str, ...]
+    threats: tuple[str, ...]
+    faster: tuple[str, ...]
+    outsped: tuple[str, ...]
+    danger: tuple[str, ...]
+    score: int
+
+
+class PreviewOut(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    mine: tuple[PreviewSlotOut, ...]
+    theirs: tuple[SpeciesOut, ...]
+    pairs: tuple[PreviewPairOut, ...]
+    bring: tuple[str, ...]
+    leads: tuple[PreviewLeadOut, ...]
 
 
 class Health(BaseModel):
@@ -356,9 +609,23 @@ def get_app(config: Config | None = None) -> FastAPI:
     # annotations`: las anotaciones son cadenas y FastAPI las resuelve en el
     # espacio de nombres del módulo, donde un alias definido aquí dentro no
     # existe. Con un solo usuario y una sola BD, el cierre sobra y basta.
+    #
+    # Y todos los endpoints son `async def` por una razon que no se ve desde
+    # aqui: asi es como esta misma app corre dentro del navegador.
+    #
+    # Un endpoint `def` normal lo manda Starlette a un hilo aparte. En el
+    # navegador (Pyodide) no hay hilos, y lo unico que sacas es
+    # `RuntimeError: can't start new thread`. Siendo `async def` se llaman
+    # directamente, y la app entera —rutas, validacion, Pydantic— funciona
+    # igual servida por uvicorn que llamada a mano desde la pagina. Eso es
+    # lo que evita tener dos implementaciones del mismo calculo.
+    #
+    # Lo que se paga: cada peticion ocupa el bucle de eventos mientras
+    # calcula, en vez de irse a un hilo. Aqui da igual, que es de un usuario
+    # (RNF-08) y no hay dos peticiones a la vez estorbandose.
 
     @app.get("/api/health")
-    def health() -> Health:
+    async def health() -> Health:
         return Health(
             version=__version__,
             regulation=regulacion.id,
@@ -366,6 +633,43 @@ def get_app(config: Config | None = None) -> FastAPI:
             has_usage=stats.available,
             usage=stats.info(),
         )
+
+    def _rivales(
+        nombres: Sequence[str] | None, top: int
+    ) -> list[tuple[PokemonSet, Species, float | None]]:
+        """Los rivales de una tabla: los que pidas, o los más jugados.
+
+        Cada uno con su set más usado, igual que en todas las comparaciones
+        contra el meta. Lo comparten velocidades y daño para que la misma
+        lista de nombres dé las mismas filas en las dos pestañas.
+        """
+        if nombres is None:
+            salida: list[tuple[PokemonSet, Species, float | None]] = []
+            for fila in stats.top(top) if top else []:
+                especie = dex.get_species(fila.species_id)
+                if especie is None:
+                    # Está en las estadísticas pero no en esta regulación.
+                    continue
+                salida.append(
+                    (most_used_set(fila.species_id, stats), especie, fila.usage)
+                )
+            return salida
+
+        elegidos = []
+        for nombre in nombres:
+            identificador = dex.resolve_species(nombre)
+            especie = dex.get_species(identificador) if identificador else None
+            if especie is None:
+                raise HTTPException(status_code=404, detail=f"no conozco {nombre!r}")
+            entrada = stats.entry(especie.id)
+            elegidos.append(
+                (
+                    most_used_set(especie.id, stats),
+                    especie,
+                    entrada.usage if entrada else None,
+                )
+            )
+        return elegidos
 
     def _analisis(equipo: Team, avisos: tuple[str, ...], top: int) -> Analysis:
         roles = role_report(equipo, dex=dex)
@@ -388,12 +692,12 @@ def get_app(config: Config | None = None) -> FastAPI:
         )
 
     @app.post("/api/analyze")
-    def analyze(entrada: PasteIn) -> Analysis:
+    async def analyze(entrada: PasteIn) -> Analysis:
         equipo, avisos = _parse(entrada.paste, regulacion)
         return _analisis(equipo, avisos, entrada.top)
 
     @app.get("/api/dex")
-    def catalogo() -> DexOut:
+    async def catalogo() -> DexOut:
         """Lo que el editor carga una vez: todo lo que se puede elegir.
 
         Si solo se ofrece lo legal, no se puede montar un equipo ilegal. Es
@@ -449,7 +753,7 @@ def get_app(config: Config | None = None) -> FastAPI:
         )
 
     @app.get("/api/species/{species_id}/options")
-    def opciones(species_id: str) -> OptionsOut:
+    async def opciones(species_id: str) -> OptionsOut:
         """Lo que esa especie puede llevar, con lo que lleva la gente.
 
         Lo *puede* lo dice el dex (learnset, habilidades); lo *lleva* lo dicen
@@ -514,7 +818,7 @@ def get_app(config: Config | None = None) -> FastAPI:
         )
 
     @app.get("/api/species/{species_id}/common-set")
-    def set_comun(species_id: str) -> PokemonSet:
+    async def set_comun(species_id: str) -> PokemonSet:
         """El set más jugado de esa especie, para el botón de rellenar.
 
         Lo calcula `most_used_set`, el mismo que usa `apply_change` cuando el
@@ -530,7 +834,7 @@ def get_app(config: Config | None = None) -> FastAPI:
         return most_used_set(resuelto, stats)
 
     @app.post("/api/matchup")
-    def cruce(entrada: MatchupIn) -> MatchupOut:
+    async def cruce(entrada: MatchupIn) -> MatchupOut:
         """Cuánto daño os hacéis este miembro y un rival del meta.
 
         El set del rival **no lo manda la página**: lo pone `most_used_set`,
@@ -604,6 +908,8 @@ def get_app(config: Config | None = None) -> FastAPI:
         resumen = " · ".join(
             etiquetas.get(x, x) for x in (set_rival.item, set_rival.ability, set_rival.nature) if x
         )
+        mi_velocidad, mis_mods = final_speed(entrada.member, mia, weather=entrada.field.weather)
+        su_velocidad, sus_mods = final_speed(set_rival, suya, weather=entrada.field.weather)
         return MatchupOut(
             rival=rival_id,
             rival_name=dex.display_names("species").get(rival_id, suya.name),
@@ -613,25 +919,54 @@ def get_app(config: Config | None = None) -> FastAPI:
             rival_summary=resumen,
             outgoing=golpes(yo, el),
             incoming=golpes(el, yo),
+            speed=SpeedDuelOut(
+                mine=SpeedSideOut(
+                    speed=mi_velocidad,
+                    base_speed=entrada.member.final_stats(mia)["spe"],
+                    applied=mis_mods,
+                    caveats=speed_caveats(entrada.member, entrada.field.weather),
+                ),
+                rival=SpeedSideOut(
+                    speed=su_velocidad,
+                    base_speed=set_rival.final_stats(suya)["spe"],
+                    applied=sus_mods,
+                    caveats=speed_caveats(set_rival, entrada.field.weather),
+                ),
+                faster=(
+                    "mine"
+                    if mi_velocidad > su_velocidad
+                    else "rival"
+                    if su_velocidad > mi_velocidad
+                    else "tie"
+                ),
+                difference=abs(mi_velocidad - su_velocidad),
+            ),
             unmodelled=tuple(dict.fromkeys(avisos)),
         )
 
     @app.post("/api/meta-damage")
-    def dano_contra_el_meta(entrada: MetaDamageIn) -> MetaDamageOut:
-        """Un ataque concreto contra los que más se juegan, de golpe.
+    async def dano_contra_el_meta(entrada: MetaDamageIn) -> MetaDamageOut:
+        """El mismo golpe contra muchos, en la dirección que se pida.
 
-        Es la pregunta de verdad al montar un equipo: no "cuánto le hago a
-        este", sino "a cuántos del meta los tumbo con esto". Cada rival va
-        con su set más jugado, igual que en el cruce de uno contra uno.
+        Son las dos preguntas de verdad al montar un equipo: "¿a cuántos del
+        meta los tumbo con esto?" y "¿quién me tumba a mí?". La segunda no
+        pide movimiento: se mira **el que más pega de los que ese rival lleva
+        de verdad**, que es el que te va a caer.
+
+        Cada rival va con su set más jugado, igual que el cruce de uno contra
+        uno.
         """
         mia = dex.get_species(entrada.member.species)
-        movimiento = dex.get_move(entrada.move)
         if mia is None:
             raise HTTPException(status_code=404, detail=f"no conozco {entrada.member.species!r}")
-        if movimiento is None:
-            raise HTTPException(status_code=404, detail=f"no conozco {entrada.move!r}")
-        if movimiento.category == "status":
-            raise HTTPException(status_code=422, detail=f"{movimiento.name} no hace daño")
+
+        saliente = entrada.direction == "outgoing"
+        movimiento = dex.get_move(entrada.move) if entrada.move else None
+        if saliente:
+            if movimiento is None:
+                raise HTTPException(status_code=404, detail=f"no conozco {entrada.move!r}")
+            if movimiento.category == "status":
+                raise HTTPException(status_code=422, detail=f"{movimiento.name} no hace daño")
 
         campo = Campo(
             clima=entrada.field.weather,
@@ -640,63 +975,306 @@ def get_app(config: Config | None = None) -> FastAPI:
         )
         textos = {**dex.short_descs("items"), **dex.short_descs("abilities")}
         nombres = dex.display_names("species")
+        nombres_mov = dex.display_names("moves")
         yo = Combatiente(set=entrada.member, species=mia)
 
         avisos: list[str] = []
         objetivos = []
-        for entrada_meta in stats.top(entrada.top):
-            especie = dex.get_species(entrada_meta.species_id)
-            if especie is None:
-                # Está en las estadísticas pero no en esta regulación.
-                continue
-            suyo = most_used_set(entrada_meta.species_id, stats)
-            r = calculate(
-                yo,
-                Combatiente(set=suyo, species=especie),
-                movimiento,
-                campo,
-                critico=entrada.field.critical,
-                descripciones=textos,
-            )
+        for suyo, especie, _uso in _rivales(entrada.rivals, entrada.top):
+            el = Combatiente(set=suyo, species=especie)
+
+            if saliente:
+                assert movimiento is not None
+                usado, r = (
+                    movimiento,
+                    calculate(
+                        yo,
+                        el,
+                        movimiento,
+                        campo,
+                        critico=entrada.field.critical,
+                        descripciones=textos,
+                    ),
+                )
+            else:
+                mejor = _peor_golpe(el, yo, campo, entrada.field.critical, textos, dex)
+                if mejor is None:
+                    # No lleva nada que haga daño: no es un cero, es que no
+                    # te pega. Se deja fuera en vez de pintar una fila vacía.
+                    continue
+                usado, r = mejor
             avisos.extend(r.unmodelled)
+
             nombre = nombres.get(especie.id, especie.name)
             objetivos.append(
                 MetaHitOut(
                     species=especie.id,
                     name=nombre,
                     sprite=sprite_url(nombre),
+                    move=usado.id,
+                    move_name=nombres_mov.get(usado.id, usado.name),
+                    move_type=usado.type,
+                    move_type_es=TYPE_NAMES_ES.get(usado.type, usado.type),
                     types=especie.types,
                     types_es=tuple(TYPE_NAMES_ES.get(x, x) for x in especie.types),
-                    usage=entrada_meta.usage,
+                    usage=_uso,
                     has_stats=bool(suyo.moves),
                     min=r.min,
                     max=r.max,
                     min_percent=r.min_percent,
                     max_percent=r.max_percent,
                     summary=r.resumen_ko,
+                    hits=r.golpes_para_tumbar,
+                    ohko_chance=r.probabilidad_ohko,
                     immune=r.immune,
                 )
             )
-        # Del que peor lo pasa al que mejor: así se ve de un vistazo a quién
-        # tumbas y quién se te queda.
+        # Del que peor lo pasa al que mejor; en la que entra, del que más te
+        # pega al que menos. En las dos, lo importante arriba.
         objetivos.sort(key=lambda o: -o.max_percent)
         return MetaDamageOut(
-            move=movimiento.id,
-            move_name=dex.display_names("moves").get(movimiento.id, movimiento.name),
-            type=movimiento.type,
-            type_es=TYPE_NAMES_ES.get(movimiento.type, movimiento.type),
-            category=movimiento.category,
+            direction=entrada.direction,
+            move=movimiento.id if saliente and movimiento else "",
+            move_name=nombres_mov.get(movimiento.id, movimiento.name)
+            if saliente and movimiento
+            else "",
+            type=movimiento.type if saliente and movimiento else "",
+            type_es=TYPE_NAMES_ES.get(movimiento.type, movimiento.type)
+            if saliente and movimiento
+            else "",
+            category=movimiento.category if saliente and movimiento else "",
             targets=tuple(objetivos),
             unmodelled=tuple(dict.fromkeys(avisos)),
         )
 
+    @app.post("/api/speeds")
+    async def velocidades(entrada: SpeedsIn) -> SpeedsOut:
+        """Quién mueve antes: tu equipo y el meta en la misma lista (RF-19).
+
+        Los modificadores que se piden son **tuyos** (el Viento Afín es de tu
+        lado, la parálisis la sufres tú). Al rival solo se le aplica lo que
+        lleva en su set, el Pañuelo, porque de lo demás no sabemos nada.
+        """
+        nombres = dex.display_names("species")
+        mios = []
+        for miembro in entrada.team.members:
+            especie = dex.get_species(miembro.species)
+            if especie is not None:
+                mios.append((miembro, especie))
+
+        tabla = speed_table(
+            mios,
+            _rivales(entrada.rivals, entrada.top),
+            SpeedOptions(
+                stage=entrada.stage,
+                tailwind=entrada.tailwind,
+                paralysed=entrada.paralysed,
+                trick_room=entrada.trick_room,
+            ),
+            names=nombres,
+        )
+        return SpeedsOut(
+            rows=tuple(
+                SpeedRowOut(
+                    species=linea.species,
+                    name=linea.name,
+                    sprite=sprite_url(linea.name),
+                    speed=linea.speed,
+                    base_speed=linea.base_speed,
+                    mine=linea.mine,
+                    applied=linea.applied,
+                    caveats=linea.caveats,
+                    usage=linea.usage,
+                    tied_with=linea.tied_with,
+                )
+                for linea in tabla
+            ),
+            trick_room=entrada.trick_room,
+        )
+
+    @app.post("/api/team-preview")
+    async def team_preview_endpoint(entrada: PreviewIn) -> PreviewOut:
+        """Qué cuatro llevar contra ese equipo (RF-21).
+
+        Cuenta golpes y Velocidad, nada más: **no simula el combate**. Sirve
+        para descartar lo que claramente no funciona y ver de dónde viene el
+        peligro. Por eso se devuelve la rejilla entera y no solo los cuatro:
+        el resumen es un resumen de algo que se puede mirar.
+        """
+        mios = []
+        for miembro in entrada.team.members:
+            especie = dex.get_species(miembro.species)
+            if especie is not None:
+                mios.append((miembro, especie))
+        if not mios:
+            raise HTTPException(status_code=422, detail="tu equipo está vacío")
+
+        suyos = []
+        for nombre in entrada.rivals:
+            identificador = dex.resolve_species(nombre)
+            especie = dex.get_species(identificador) if identificador else None
+            if especie is None:
+                raise HTTPException(status_code=404, detail=f"no conozco {nombre!r}")
+            suyos.append((most_used_set(especie.id, stats), especie))
+
+        informe = team_preview(
+            mios,
+            suyos,
+            dex,
+            Campo(
+                clima=entrada.field.weather,
+                pantalla=entrada.field.screen,
+                dobles=entrada.field.doubles,
+            ),
+            bring=entrada.bring,
+        )
+
+        nombres = dex.display_names("species")
+        nombres_mov = dex.display_names("moves")
+
+        def golpe(g: Golpe | None) -> PreviewHitOut | None:
+            if g is None:
+                return None
+            return PreviewHitOut(
+                move_name=nombres_mov.get(g.move, g.move_name),
+                move_type=g.move_type,
+                move_type_es=TYPE_NAMES_ES.get(g.move_type, g.move_type),
+                percent=g.percent,
+                hits=g.hits,
+            )
+
+        por_id = {especie.id: especie for _, especie in mios}
+        return PreviewOut(
+            mine=tuple(
+                PreviewSlotOut(
+                    species=p.species,
+                    name=nombres.get(p.species, por_id[p.species].name),
+                    sprite=sprite_url(nombres.get(p.species, por_id[p.species].name)),
+                    wins=p.wins,
+                    losses=p.losses,
+                    evens=p.evens,
+                    score=p.score,
+                    bring=p.species in informe.bring,
+                )
+                for p in informe.ranking
+            ),
+            theirs=tuple(
+                SpeciesOut(
+                    id=especie.id,
+                    name=nombres.get(especie.id, especie.name),
+                    sprite=sprite_url(nombres.get(especie.id, especie.name)),
+                    types=especie.types,
+                    types_es=tuple(TYPE_NAMES_ES.get(x, x) for x in especie.types),
+                    abilities=especie.abilities,
+                    base_stats=especie.base_stats.model_dump(by_alias=True),
+                    usage=(lambda e: e.usage if e else None)(stats.entry(especie.id)),
+                )
+                for _, especie in suyos
+            ),
+            pairs=tuple(
+                PreviewPairOut(
+                    mine=c.mine,
+                    theirs=c.theirs,
+                    verdict=c.verdict,
+                    outgoing=golpe(c.outgoing),
+                    incoming=golpe(c.incoming),
+                    my_speed=c.my_speed,
+                    their_speed=c.their_speed,
+                )
+                for c in informe.pairs
+            ),
+            bring=informe.bring,
+            leads=tuple(
+                PreviewLeadOut(
+                    pair=a.pair,
+                    covered=a.covered,
+                    threats=a.threats,
+                    faster=a.faster,
+                    outsped=a.outsped,
+                    danger=a.danger,
+                    score=a.score,
+                )
+                for a in informe.leads
+            ),
+        )
+
     @app.post("/api/analyze-team")
-    def analizar_equipo(entrada: TeamIn) -> Analysis:
+    async def analizar_equipo(entrada: TeamIn) -> Analysis:
         """Analiza un equipo que viene del editor, sin pasar por el paste."""
         return _analisis(entrada.team, (), entrada.top)
 
+    @app.post("/api/team-guide")
+    async def guia_del_equipo(entrada: TeamIn) -> GuideOut:
+        """Cómo se usa este equipo: cada uno por separado y de dos en dos.
+
+        Los otros informes miran el equipo entero; este mira parejas, que es
+        como se juega. No es un plan de partida: no sabe de secuencias ni de
+        lo que vaya a hacer el rival.
+        """
+        roles = role_report(entrada.team, dex=dex)
+        tipos = type_report(entrada.team, dex)
+        informe = synergy_report(entrada.team, dex, stats, roles=roles)
+
+        nombres = dex.display_names("species")
+
+        def nombre(species: str) -> str:
+            return nombres.get(species, species)
+
+        def tipos_de(species: str) -> tuple[str, ...]:
+            especie = dex.get_species(species)
+            return especie.types if especie else ()
+
+        en_espanol = {c.role: c.name_es for c in roles.coverage}
+
+        return GuideOut(
+            members=tuple(
+                GuideMemberOut(
+                    member=m.member,
+                    species=m.species,
+                    name=nombre(m.species),
+                    sprite=sprite_url(nombre(m.species)),
+                    types=tipos_de(m.species),
+                    roles_es=m.roles_es,
+                    speed=m.speed,
+                    switch_into=m.switch_into,
+                    immune_to=m.immune_to,
+                    weak_to=m.weak_to,
+                    quad_to=m.quad_to,
+                    threatens=m.threatens,
+                )
+                for m in informe.members
+            ),
+            pairs=tuple(
+                GuidePairOut(
+                    a=p.a,
+                    b=p.b,
+                    name_a=nombre(p.species_a),
+                    name_b=nombre(p.species_b),
+                    sprite_a=sprite_url(nombre(p.species_a)),
+                    sprite_b=sprite_url(nombre(p.species_b)),
+                    a_covers_b=p.a_covers_b,
+                    b_covers_a=p.b_covers_a,
+                    shared=p.shared,
+                    shared_quad=p.shared_quad,
+                    together=p.together,
+                    speed_a=p.speed_a,
+                    speed_b=p.speed_b,
+                    score=p.score,
+                )
+                for p in informe.pairs
+            ),
+            core=informe.core,
+            speed_order=informe.speed_order,
+            missing_roles=tuple(en_espanol.get(r, r) for r in roles.missing),
+            uncovered=tipos.uncovered,
+            # Solo los avisos de la guía. Los del informe de roles hablan del
+            # etiquetado de stats ("rápido", "duro"), que aquí no se enseña:
+            # avisar de algo que no está en pantalla confunde más que ayuda.
+            unchecked=informe.unchecked,
+        )
+
     @app.post("/api/export")
-    def exportar(entrada: TeamIn) -> dict[str, str]:
+    async def exportar(entrada: TeamIn) -> dict[str, str]:
         """El paste del equipo, con nombres para mostrar.
 
         Lo hace el servidor y no el navegador para no tener dos sitios
@@ -712,7 +1290,7 @@ def get_app(config: Config | None = None) -> FastAPI:
         return {"paste": export_team(entrada.team, names=nombres)}
 
     @app.post("/api/check-change")
-    def probar_cambio(entrada: ChangeIn) -> ChangeReport:
+    async def probar_cambio(entrada: ChangeIn) -> ChangeReport:
         equipo, _ = _parse(entrada.paste, regulacion)
         try:
             return check_change(
@@ -735,6 +1313,26 @@ def get_app(config: Config | None = None) -> FastAPI:
     @app.get("/")
     def inicio() -> FileResponse:  # pragma: no cover - sirve un fichero
         return FileResponse(ESTATICOS / "index.html", headers=SIN_CACHE)
+
+    @app.get("/sw.js")
+    def service_worker() -> FileResponse:  # pragma: no cover - sirve un fichero
+        """El service worker, servido desde la raiz.
+
+        Tiene que salir de `/` y no de `/static/`: un service worker solo
+        manda sobre su propio directorio hacia abajo, asi que desde
+        `/static/` no vería la página.
+
+        Es el único fichero que lleva `no-cache` en vez de `no-store`. Hace
+        lo mismo que queríamos —se revalida siempre, nunca se sirve uno
+        viejo— pero el navegador sí puede guardarlo, que es lo que necesita
+        para registrarlo. Chrome, además, se salta la caché HTTP al buscar
+        versiones nuevas del script, así que la cabecera casi ni pinta.
+        """
+        return FileResponse(
+            ESTATICOS / "sw.js",
+            media_type="text/javascript",
+            headers={"Cache-Control": "no-cache"},
+        )
 
     if ESTATICOS.is_dir():
 
@@ -759,6 +1357,32 @@ def _parse(paste: str, regulacion: Regulation) -> tuple[Team, tuple[str, ...]]:
         detalle: dict[str, Any] = {"mensaje": exc.message, "linea": exc.line_number}
         raise HTTPException(status_code=422, detail=detalle) from exc
     return resultado.team, resultado.warnings
+
+
+def _peor_golpe(
+    atacante: Combatiente,
+    defensor: Combatiente,
+    campo: Campo,
+    critico: bool,
+    textos: dict[str, str],
+    dex: SqliteDex,
+) -> tuple[Move, DamageResult] | None:
+    """El movimiento del atacante que más daño te hace, y su resultado.
+
+    Solo se miran **los que lleva de verdad** en su set más jugado, no todo
+    lo que podría aprender: lo segundo contestaría a una pregunta que nadie
+    tiene ("¿y si llevara esto?") y pintaría un meta más aterrador que el
+    real.
+    """
+    mejor: tuple[Move, DamageResult] | None = None
+    for move_id in atacante.set.moves:
+        movimiento = dex.get_move(move_id)
+        if movimiento is None or movimiento.category == "status":
+            continue
+        r = calculate(atacante, defensor, movimiento, campo, critico=critico, descripciones=textos)
+        if mejor is None or r.max > mejor[1].max:
+            mejor = (movimiento, r)
+    return mejor
 
 
 def create_app() -> FastAPI:

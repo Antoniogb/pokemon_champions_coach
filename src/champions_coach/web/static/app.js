@@ -18,6 +18,13 @@ const estado = {
   seleccion: null,
   opciones: new Map(),   // especie -> lo elegible y su uso, cacheado
   limites: { sp_total: 66, sp_stat: 32, moves: 4, team: 6 },
+  pestana: "editor",
+  preview: {
+    rivales: [],
+    vista: "rejilla",
+    dano: { miembro: 0, direccion: "outgoing", movimiento: null },
+  },
+  velocidad: { top: 20, stage: 0, tailwind: false, paralysed: false, trickRoom: false },
   dano: {
     rival: null,
     rivalSet: null,   // null = usar el set más jugado
@@ -25,6 +32,7 @@ const estado = {
     movimiento: null, // el ataque del modo meta
     setDelMeta: null, // el último set del meta que nos ha dado el servidor
     top: 12,          // cuántos del meta mirar en la vista "contra el meta"
+    direccion: "outgoing", // "outgoing" (le haces) o "incoming" (te hacen)
     weather: "none",
     screen: "none",
     doubles: true,
@@ -387,11 +395,41 @@ async function pintaEditor() {
   panel.append(caja);
 
   panel.append(pintaSp(miembro, especie));
+}
+
+/**
+ * El panel de daño, en su propia pestaña.
+ *
+ * Vive aparte del editor porque son dos cosas distintas: una es montar el
+ * Pokémon y la otra es ver qué le hace al rival. Juntas obligaban a bajar
+ * media pantalla cada vez.
+ */
+async function pintaPanelDano() {
+  const panel = $("#panel-dano");
+  panel.replaceChildren();
+  if (estado.seleccion === null || !estado.equipo[estado.seleccion]) {
+    panel.append(el("p", "vacio", "Elige un Pokémon de tu equipo para ver su daño."));
+    refrescaDano = () => {};
+    return;
+  }
+  const miembro = estado.equipo[estado.seleccion];
+  // Hacen falta sus movimientos con nombre antes de pintar el selector de
+  // ataque del modo meta; si no, saldrían identificadores crudos.
+  await opcionesDe(miembro.species);
+  panel.append(el("h2", null, `Daño de ${nombreDeMiembro(miembro)}`));
   panel.append(pintaDano(miembro));
+}
+
+/** El nombre para mostrar de un miembro, con su identificador de reserva. */
+function nombreDeMiembro(miembro) {
+  const especie = estado.porId.get(miembro.species);
+  return especie ? especie.name : miembro.species;
 }
 
 function seleccionar(indice) {
   estado.seleccion = indice;
+  // Pulsar un Pokémon es pedir editarlo, así que la pestaña va detrás.
+  estado.pestana = "editor";
   refrescar();
 }
 
@@ -402,7 +440,13 @@ let temporizador = null;
 function refrescar() {
   guardaEquipo();
   pintaHuecos();
-  const pintado = pintaEditor();
+  pintaPestanas();
+  // Solo se pinta lo que se ve: las demás pestañas piden datos al servidor
+  // y no tiene sentido calcular el daño contra cien del meta para dejarlo
+  // escondido detrás de otra pestaña.
+  let pintado = Promise.resolve();
+  if (estado.pestana === "editor") pintado = pintaEditor();
+  if (estado.pestana === "dano") pintado = pintaPanelDano();
   clearTimeout(temporizador);
   temporizador = setTimeout(analizar, 350);
   return pintado;
@@ -482,6 +526,7 @@ async function analizar() {
   const destino = $("#resultado");
   if (!estado.equipo.length) {
     destino.replaceChildren();
+    $("#velocidades").hidden = true;
     return;
   }
   try {
@@ -495,8 +540,13 @@ async function analizar() {
       return;
     }
     const datos = await r.json();
+    // El análisis se hace siempre, mire uno la pestaña que mire: de él salen
+    // los huecos en rojo, que están a la vista todo el rato.
     pinta(datos);
     marcaInfractores(datos.legality);
+    if (estado.pestana === "velocidades") pintaVelocidades();
+    if (estado.pestana === "preview") pintaPreview();
+    if (estado.pestana === "guia") pintaGuia();
   } catch (e) {
     destino.replaceChildren(el("p", "error", "Sin servidor: " + e.message));
   }
@@ -557,12 +607,25 @@ async function copiarPaste() {
  */
 const CAMPOS_DEX = ["species", "items", "natures", "types", "categories", "limits", "formula"];
 
+/**
+ * Lo que esta página necesita que la API entienda.
+ *
+ * Los campos de arriba solo pillan al servidor viejo cuando le falta algo en
+ * la *respuesta*. Un campo de *entrada* nuevo no se nota: Pydantic se traga
+ * lo que no conoce y contesta tan tranquilo con lo de antes. Pasó con
+ * `rivals`: las sub-pestañas del team preview pedían los seis del rival y el
+ * servidor de la sesión anterior devolvía el meta, sin error por ningún
+ * lado. Esta lista va contra `CAPACIDADES` de `api.py`.
+ */
+const CAPACIDADES = ["rivals", "preview-leads", "team-guide"];
+
 function avisaDeServidorViejo(faltan) {
   const aviso = el("div", "desfasado");
   aviso.append(el("strong", null, "El servidor que tienes levantado es más viejo que esta página."));
   aviso.append(el("p", null,
     `Le falta: ${faltan.join(", ")}. Ciérralo y vuelve a abrirlo con ` +
-    "`python -m champions_coach web`. Mientras tanto faltarán cosas en el editor."));
+    "`python -m champions_coach web`. Mientras tanto la página te enseñará " +
+    "cosas que no son."));
   document.querySelector("main").prepend(aviso);
 }
 
@@ -571,8 +634,9 @@ async function arrancar() {
   estado.dex = await r.json();
 
   const faltan = CAMPOS_DEX.filter((c) => estado.dex[c] === undefined);
-  if (faltan.length) {
-    avisaDeServidorViejo(faltan);
+  const sinCapacidad = CAPACIDADES.filter((c) => !(estado.dex.features || []).includes(c));
+  if (faltan.length || sinCapacidad.length) {
+    avisaDeServidorViejo([...faltan, ...sinCapacidad]);
     // Valores vacíos para que la página siga pintando lo que sí tiene.
     for (const campo of faltan) estado.dex[campo] = campo === "limits" ? {} : [];
   }
@@ -667,7 +731,7 @@ $("#borrar-equipo").addEventListener("click", () => {
   pintaGuardados();
 });
 
-arrancar();
+arrancar().then(pintaPestanas);
 
 
 // --- Stat Points ----------------------------------------------------------
@@ -761,6 +825,9 @@ function pintaSp(miembro, especie, alCambiar) {
       // Mover SP es justo cuando uno quiere ver el daño cambiar ("¿aguanta
       // con 32 en PS?"), así que el panel se repinta también. Con espera:
       // arrastrando un slider salen decenas de eventos.
+      // Con el daño en otra pestaña, `refrescaDano` no hace nada: al volver
+      // a ella se repinta entera. Sigue aquí porque el set del rival SÍ se
+      // toca con el panel delante.
       temporizador = setTimeout(
         alCambiar || (() => { pintaHuecos(); analizar(); refrescaDano(); }),
         350,
@@ -917,9 +984,8 @@ let refrescaDano = () => {};
 function pintaDano(miembro) {
   const caja = el("section", "dano");
 
+  // Sin título: el de la pestaña ya dice "Daño de <quien sea>".
   const cabecera = el("div", "dano-cabecera");
-  cabecera.append(el("h3", null, "Daño"));
-
   cabecera.append(selectorModo());
 
   const rival = estado.dano.rival || (estado.dex.species[0] && estado.dex.species[0].id);
@@ -934,7 +1000,14 @@ function pintaDano(miembro) {
       }),
     ));
   } else {
-    cabecera.append(selectorAtaque(miembro));
+    cabecera.append(botonera(
+      [["outgoing", "Le haces"], ["incoming", "Te hacen"]],
+      estado.dano.direccion,
+      (v) => { estado.dano.direccion = v; refrescar(); },
+    ));
+    // En "te hacen" no se elige movimiento: lo que importa es con cuál te
+    // pega más fuerte cada uno, y eso lo decide su set, no tú.
+    if (estado.dano.direccion === "outgoing") cabecera.append(selectorAtaque(miembro));
     cabecera.append(selector(
       [
         { id: "12", name: "los 12 más usados" },
@@ -1103,18 +1176,24 @@ function pieDano(datos) {
 
 // --- Los dos modos del panel de daño -------------------------------------
 
-function selectorModo() {
+/** Un grupo de botones donde solo uno está activo. */
+function botonera(opciones, activo, alElegir) {
   const grupo = el("div", "modos");
-  for (const [id, etiqueta] of [["uno", "Contra uno"], ["meta", "Contra el meta"]]) {
-    const boton = el("button", "modo" + (estado.dano.modo === id ? " activo" : ""), etiqueta);
+  for (const [id, etiqueta] of opciones) {
+    const boton = el("button", "modo" + (activo === id ? " activo" : ""), etiqueta);
     boton.type = "button";
-    boton.addEventListener("click", () => {
-      estado.dano.modo = id;
-      refrescar();
-    });
+    boton.addEventListener("click", () => alElegir(id));
     grupo.append(boton);
   }
   return grupo;
+}
+
+function selectorModo() {
+  return botonera(
+    [["uno", "Contra uno"], ["meta", "Contra el meta"]],
+    estado.dano.modo,
+    (v) => { estado.dano.modo = v; refrescar(); },
+  );
 }
 
 /** En el modo meta se elige UN ataque: el de la pregunta "¿a quién tumbo?". */
@@ -1140,6 +1219,7 @@ function pintaCruce(datos) {
   // parte, y así no hace falta otra petición.
   if (datos.using_meta_set) estado.dano.setDelMeta = datos.rival_set;
   return [
+    duelistaVelocidad(datos),
     tablaDano(`Le haces a ${datos.rival_name}`, datos.outgoing),
     tablaDano(`${datos.rival_name} te hace`, datos.incoming),
     pieDano(datos),
@@ -1225,12 +1305,22 @@ function editorRival(rival) {
   return caja;
 }
 
-function pintaContraElMeta(datos) {
+function pintaContraElMeta(datos, contra, conUso) {
   if (!datos) return [];
+  const quienes = contra || "el meta";
+  // El uso solo dice algo cuando las filas las ha elegido el meta: entre cien
+  // es lo que te dice a quién hacer caso, y entre los seis que has puesto tú
+  // no responde a nada.
+  const uso = conUso !== false;
+  const entrante = datos.direction === "incoming";
   const bloque = el("div", "dano-bloque meta");
   const titulo = el("h4");
-  titulo.append(document.createTextNode(`${datos.move_name} contra el meta`));
-  titulo.append(chipTipo(datos.type, datos.type_es));
+  if (entrante) {
+    titulo.append(document.createTextNode(`Lo que te hace ${quienes}`));
+  } else {
+    titulo.append(document.createTextNode(`${datos.move_name} contra ${quienes}`));
+    titulo.append(chipTipo(datos.type, datos.type_es));
+  }
   bloque.append(titulo);
 
   const tabla = el("table", "tabla-dano");
@@ -1252,26 +1342,39 @@ function pintaContraElMeta(datos) {
     tdTipos.append(chapas);
     fila.append(tdTipos);
 
+    if (entrante) {
+      // Con qué te pega: en la que entra es media respuesta.
+      const tdMov = celda();
+      tdMov.append(el("span", null, t.move_name), chipTipo(t.move_type, t.move_type_es));
+      tdMov.className = "mov";
+      fila.append(tdMov);
+    }
+
     if (t.immune) {
       const td = celda("no le entra", "suave");
       td.colSpan = 3;
       fila.append(td);
-      // Cuánto se juega: con cien filas, es lo que dice a quién hacer caso.
-      fila.append(celda(porcentaje(t.usage), "num suave uso"));
+      if (uso) fila.append(celda(porcentaje(t.usage), "num suave uso"));
     } else {
       fila.append(celda(`${t.min}-${t.max}`, "num"));
       fila.append(barraDano(t.max_percent));
-      fila.append(celda(t.summary, "suave"));
-      fila.append(celda(porcentaje(t.usage), "num suave uso"));
+      fila.append(celda(resumenCorto(t), "suave ko"));
+      if (uso) fila.append(celda(porcentaje(t.usage), "num suave uso"));
     }
-    if (!t.has_stats) fila.title = "de este no hay partidas: va sin set";
+    // La frase entera, al pasar el ratón: en la tabla no cabe sin comerse
+    // la barra, que es justo lo que sirve para comparar cien filas.
+    fila.title = t.summary;
+    if (!t.has_stats) fila.title += " · de este no hay partidas: va sin set";
     cuerpo.append(fila);
   }
   tabla.append(cuerpo);
   bloque.append(tabla);
 
   const pie = el("div", "dano-pie");
-  pie.append(el("p", "suave", "Cada uno con su set más jugado. Ordenados por lo que se llevan."));
+  pie.append(el("p", "suave", entrante
+    ? "Cada uno con su set más jugado y su mejor golpe contra ti. Los que no "
+      + "llevan ningún ataque no salen: no te hacen daño."
+    : "Cada uno con su set más jugado. Ordenados por lo que se llevan."));
   if (datos.unmodelled.length) {
     const lista = el("ul", "aviso");
     for (const a of datos.unmodelled.slice(0, 6)) lista.append(el("li", null, a));
@@ -1293,15 +1396,28 @@ function barraDano(porcentaje) {
   return td;
 }
 
-async function calculaContraElMeta(miembro) {
-  if (!estado.dano.movimiento) return null;
+/**
+ * El mismo golpe contra muchos.
+ *
+ * `opciones` deja al team preview pedir lo suyo (sus seis, su dirección, su
+ * ataque) sin tocar el estado del panel de daño: son dos preguntas distintas
+ * y cada una se acuerda de lo suyo. Las condiciones del campo sí son
+ * comunes, porque el clima es uno.
+ */
+async function calculaContraElMeta(miembro, opciones) {
+  const o = opciones || {};
+  const direccion = o.direccion || estado.dano.direccion;
+  const movimiento = "movimiento" in o ? o.movimiento : estado.dano.movimiento;
+  if (direccion === "outgoing" && !movimiento) return null;
   try {
     const r = await fetch("/api/meta-damage", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         member: miembro,
-        move: estado.dano.movimiento,
+        direction: direccion,
+        move: movimiento,
+        rivals: o.rivales,
         top: estado.dano.top,
         field: {
           weather: estado.dano.weather,
@@ -1330,4 +1446,861 @@ async function setDePartida(rival) {
   const delMeta = await setMasUsado(rival);
   return delMeta || { species: rival, item: null, ability: null, nature: "serious",
     sp: { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, moves: [], level: 50 };
+}
+
+/**
+ * El desenlace en dos palabras: "OHKO", "OHKO 12 %", "2 golpes".
+ *
+ * La frase larga ("lo tumba de un golpe el 12.5 % de las veces") está bien
+ * para una fila; en una tabla de cien se come el ancho de la barra, que es
+ * lo único que deja comparar de un vistazo. La frase entera sigue estando
+ * en el `title` de la fila.
+ */
+function resumenCorto(t) {
+  if (t.immune) return "nada";
+  if (!t.hits) return "no mata";
+  if (t.ohko_chance >= 100) return "OHKO";
+  if (t.ohko_chance > 0) return `OHKO ${Math.round(t.ohko_chance)} %`;
+  return `${t.hits} golpes`;
+}
+
+// --- Tabla de velocidades (RF-19) ----------------------------------------
+//
+// En dobles el orden de ataque decide combates enteros, y la pregunta no es
+// "¿cuánta Velocidad llevo?" sino "¿a quién le gano y por cuánto". Por eso
+// va tu equipo y el meta en la MISMA lista, no en dos tablas.
+
+let fichaVelocidad = 0;
+
+async function pintaVelocidades() {
+  const seccion = $("#velocidades");
+  if (!estado.equipo.length) {
+    seccion.hidden = true;
+    return;
+  }
+  seccion.hidden = false;
+
+  const mio = ++fichaVelocidad;
+  const datos = await pideVelocidades();
+  if (mio !== fichaVelocidad) return;
+
+  seccion.replaceChildren();
+  const cabecera = el("div", "cabecera-seccion");
+  cabecera.append(el("h2", null, "Velocidades"));
+
+  const mandos = el("div", "dano-mandos");
+  mandos.append(selector(
+    [
+      { id: "0", name: "sin subidas" },
+      { id: "1", name: "+1 Velocidad" },
+      { id: "2", name: "+2 Velocidad" },
+      { id: "-1", name: "−1 Velocidad" },
+    ],
+    String(estado.velocidad.stage),
+    (v) => { estado.velocidad.stage = Number(v) || 0; pintaVelocidades(); },
+  ));
+  mandos.append(interruptor("Viento Afín", estado.velocidad.tailwind, (v) => {
+    estado.velocidad.tailwind = v;
+    pintaVelocidades();
+  }));
+  mandos.append(interruptor("Paralizado", estado.velocidad.paralysed, (v) => {
+    estado.velocidad.paralysed = v;
+    pintaVelocidades();
+  }));
+  mandos.append(interruptor("Espacio Raro", estado.velocidad.trickRoom, (v) => {
+    estado.velocidad.trickRoom = v;
+    pintaVelocidades();
+  }));
+  mandos.append(selector(
+    [
+      { id: "20", name: "con los 20 del meta" },
+      { id: "50", name: "con los 50 del meta" },
+      { id: "0", name: "solo mi equipo" },
+    ],
+    String(estado.velocidad.top),
+    (v) => { estado.velocidad.top = Number(v); pintaVelocidades(); },
+  ));
+  cabecera.append(mandos);
+  seccion.append(cabecera);
+
+  if (!datos) {
+    seccion.append(el("p", "vacio", "no he podido calcular las velocidades"));
+    return;
+  }
+
+  if (datos.trick_room) {
+    seccion.append(el("p", "suave", "Con Espacio Raro mueve antes el más lento: la lista va al revés."));
+  }
+
+  seccion.append(tablaVelocidad(datos, true));
+}
+
+/**
+ * La tabla de quién mueve antes.
+ *
+ * Vive aparte de `pintaVelocidades` porque la pintan dos sitios: su pestaña
+ * (contra el meta) y la del team preview (contra los seis que has puesto).
+ * Es la misma tabla; lo único que cambia es contra quién.
+ */
+function tablaVelocidad(datos, conUso) {
+  const tabla = el("table", "tabla-velocidad");
+  const cuerpo = el("tbody");
+  for (const fila of datos.rows) {
+    const tr = el("tr", fila.mine ? "mio" : "");
+    const tdNombre = celda();
+    const img = el("img", "mini");
+    img.src = fila.sprite;
+    img.alt = "";
+    img.loading = "lazy";
+    img.addEventListener("error", () => img.remove());
+    tdNombre.append(img, el("span", null, fila.name));
+    if (fila.mine) tdNombre.append(el("span", "etiqueta-mio", "tuyo"));
+    tr.append(tdNombre);
+
+    tr.append(celda(fila.speed, "num fuerte"));
+    // De dónde sale ese número, si no es el del set a secas.
+    const detalle = fila.applied.length ? `${fila.base_speed} · ${fila.applied.join(" · ")}` : "";
+    tr.append(celda(detalle, "suave"));
+    tr.append(celda(fila.tied_with.length ? `empata con ${fila.tied_with.join(", ")}` : "", "empate"));
+    tr.append(celda(fila.caveats.join(" · "), "suave aviso-velocidad"));
+    if (conUso !== false) tr.append(celda(porcentaje(fila.usage), "num suave uso"));
+    cuerpo.append(tr);
+  }
+  tabla.append(cuerpo);
+  return tabla;
+}
+
+/** `rivales` manda una lista concreta; sin ella, el meta. */
+async function pideVelocidades(rivales) {
+  try {
+    const r = await fetch("/api/speeds", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        team: { regulation: estado.dex.regulation, members: estado.equipo },
+        rivals: rivales,
+        top: estado.velocidad.top,
+        stage: estado.velocidad.stage,
+        tailwind: estado.velocidad.tailwind,
+        paralysed: estado.velocidad.paralysed,
+        trick_room: estado.velocidad.trickRoom,
+      }),
+    });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Quién mueve antes, arriba del cruce.
+ *
+ * En dobles esto decide el combate tanto como el daño: da igual que le
+ * quites el 95 % si te tumba antes. Por eso va sobre las dos tablas y no
+ * escondido en una esquina.
+ */
+function duelistaVelocidad(datos) {
+  const v = datos.speed;
+  const caja = el("div", "duelo-velocidad");
+
+  const verdicto = el("p", "verdicto");
+  if (v.faster === "tie") {
+    verdicto.classList.add("empate");
+    verdicto.textContent = `Empatáis a ${v.mine.speed} de Velocidad: quién va antes se decide a cara o cruz.`;
+  } else if (v.faster === "mine") {
+    verdicto.classList.add("ganas");
+    verdicto.textContent = `Vas antes por ${v.difference} de Velocidad.`;
+  } else {
+    verdicto.classList.add("pierdes");
+    verdicto.textContent = `Va antes ${datos.rival_name}, por ${v.difference} de Velocidad.`;
+  }
+  caja.append(verdicto);
+
+  const detalle = el("div", "duelo-lados");
+  for (const [etiqueta, lado] of [["Tú", v.mine], [datos.rival_name, v.rival]]) {
+    const bloque = el("div", "duelo-lado");
+    bloque.append(el("span", "duelo-nombre", etiqueta));
+    bloque.append(el("span", "duelo-cifra", String(lado.speed)));
+    if (lado.applied.length) {
+      bloque.append(el("span", "suave", `${lado.base_speed} · ${lado.applied.join(" · ")}`));
+    }
+    for (const aviso of lado.caveats) bloque.append(el("span", "aviso-velocidad", aviso));
+    detalle.append(bloque);
+  }
+  caja.append(detalle);
+  return caja;
+}
+
+// --- Team preview: qué cuatro llevar (RF-21) -----------------------------
+//
+// En VGC enseñas seis y juegas cuatro, y esa decisión se toma en un minuto
+// mirando los seis del rival. Esto cuenta golpes y Velocidad; **no simula el
+// combate**, así que la rejilla entera se enseña al lado del resultado: el
+// resumen es un resumen de algo que se puede mirar.
+
+let fichaPreview = 0;
+
+async function pintaPreview() {
+  const seccion = $("#preview");
+  seccion.replaceChildren();
+
+  const cabecera = el("div", "cabecera-seccion");
+  cabecera.append(el("h2", null, "Team preview"));
+  if (estado.preview.rivales.length) {
+    const acciones = el("div", "acciones");
+    const limpiar = el("button", "secundario", "Vaciar");
+    limpiar.type = "button";
+    limpiar.addEventListener("click", () => {
+      estado.preview.rivales = [];
+      pintaPreview();
+    });
+    acciones.append(limpiar);
+    cabecera.append(acciones);
+  }
+  seccion.append(cabecera);
+
+  // Los huecos del rival, con el mismo selector en tabla de siempre.
+  const huecos = el("div", "preview-rivales");
+  estado.preview.rivales.forEach((id, i) => {
+    const especie = estado.porId.get(id);
+    const hueco = el("div", "hueco");
+    const quitar = el("button", "quitar", "\u00d7");
+    quitar.title = "Quitar";
+    quitar.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      estado.preview.rivales.splice(i, 1);
+      pintaPreview();
+    });
+    hueco.append(quitar);
+    if (especie) {
+      const img = el("img");
+      img.src = especie.sprite;
+      img.alt = especie.name;
+      img.addEventListener("error", () => img.remove());
+      hueco.append(img, el("div", "nombre", especie.name));
+    }
+    hueco.addEventListener("click", () => abreSelectorEspecie(id, (v) => {
+      estado.preview.rivales[i] = v;
+      pintaPreview();
+    }));
+    huecos.append(hueco);
+  });
+  if (estado.preview.rivales.length < 6) {
+    const mas = el("div", "hueco vacio-slot", "+");
+    mas.title = "Añadir un Pokémon del rival";
+    mas.addEventListener("click", () => abreSelectorEspecie(null, (v) => {
+      estado.preview.rivales.push(v);
+      pintaPreview();
+    }));
+    huecos.append(mas);
+  }
+  seccion.append(huecos);
+
+  if (!estado.preview.rivales.length) {
+    seccion.append(el("p", "vacio", "Pon los Pokémon del rival y te digo cuáles cuatro llevar."));
+    return;
+  }
+  if (!estado.equipo.length) {
+    seccion.append(el("p", "vacio", "Monta tu equipo primero."));
+    return;
+  }
+
+  // Tres preguntas sobre los mismos seis: quién gana el cruce, cuánto le
+  // quito y quién va antes. Los huecos de arriba se quedan fuera de las
+  // sub-pestañas porque son la entrada de las tres.
+  seccion.append(botonera(
+    [["rejilla", "Rejilla"], ["dano", "Daño"], ["velocidades", "Velocidades"]],
+    estado.preview.vista,
+    (v) => { estado.preview.vista = v; pintaPreview(); },
+  ));
+
+  const cuerpo = el("div", "preview-cuerpo");
+  cuerpo.append(el("p", "vacio", "calculando…"));
+  seccion.append(cuerpo);
+
+  const mio = ++fichaPreview;
+  if (estado.preview.vista === "dano") await cuerpoDanoPreview(cuerpo, mio);
+  else if (estado.preview.vista === "velocidades") await cuerpoVelocidadesPreview(cuerpo, mio);
+  else await cuerpoRejillaPreview(cuerpo, mio);
+}
+
+async function cuerpoRejillaPreview(cuerpo, mio) {
+  const datos = await pidePreview();
+  if (mio !== fichaPreview) return;
+  cuerpo.replaceChildren();
+  if (!datos) {
+    cuerpo.append(el("p", "vacio", "no he podido calcular el team preview"));
+    return;
+  }
+  cuerpo.append(guiaAperturas(datos));
+  cuerpo.append(rejillaPreview(datos));
+  cuerpo.append(el("p", "suave",
+    "Cuenta golpes y Velocidad: no simula el combate. No hay cambios, ni Protección, "
+    + "ni el compañero de al lado, que en dobles es media partida. Sirve para descartar "
+    + "lo que no funciona, no para decidir por ti."));
+}
+
+/**
+ * El daño de uno de los tuyos contra los seis que ha puesto el rival.
+ *
+ * Es la misma tabla del modo meta, pero contra su equipo en vez de contra
+ * los más jugados: aquí ya sabes a quién te enfrentas, y la pregunta deja de
+ * ser "¿a cuántos del meta?" para ser "¿a cuántos de estos?".
+ */
+async function cuerpoDanoPreview(cuerpo, mio) {
+  const indice = Math.min(estado.preview.dano.miembro, estado.equipo.length - 1);
+  estado.preview.dano.miembro = indice;
+  const miembro = estado.equipo[indice];
+
+  // Los nombres de los movimientos hacen falta para el selector de ataque.
+  await opcionesDe(miembro.species);
+  if (mio !== fichaPreview) return;
+
+  cuerpo.replaceChildren();
+  cuerpo.append(mandosDanoPreview(miembro));
+  const resultados = el("div", "dano-cuerpo");
+  resultados.append(el("p", "vacio", "calculando…"));
+  cuerpo.append(resultados);
+
+  const datos = await calculaContraElMeta(miembro, {
+    rivales: estado.preview.rivales,
+    direccion: estado.preview.dano.direccion,
+    movimiento: estado.preview.dano.movimiento,
+  });
+  if (mio !== fichaPreview) return;
+  resultados.replaceChildren();
+  if (!datos) {
+    resultados.append(el("p", "vacio", "no he podido calcular el daño"));
+    return;
+  }
+  for (const n of pintaContraElMeta(datos, "su equipo", false)) resultados.append(n);
+}
+
+function mandosDanoPreview(miembro) {
+  const mandos = el("div", "dano-mandos");
+
+  mandos.append(selector(
+    estado.equipo.map((m, i) => ({
+      id: String(i),
+      name: (estado.porId.get(m.species) || {}).name || m.species,
+    })),
+    String(estado.preview.dano.miembro),
+    (v) => {
+      estado.preview.dano.miembro = Number(v) || 0;
+      estado.preview.dano.movimiento = null;
+      pintaPreview();
+    },
+  ));
+
+  mandos.append(botonera(
+    [["outgoing", "Lo que hago"], ["incoming", "Lo que me hacen"]],
+    estado.preview.dano.direccion,
+    (v) => { estado.preview.dano.direccion = v; pintaPreview(); },
+  ));
+
+  if (estado.preview.dano.direccion === "outgoing") {
+    const opciones = miembro.moves.map((id) => {
+      const ficha = (estado.opciones.get(miembro.species) || SIN_USO).moves.find((m) => m.id === id);
+      return { id, name: ficha ? ficha.name : id, categoria: ficha && ficha.category };
+    }).filter((o) => o.categoria !== "status");
+
+    if (!opciones.length) {
+      mandos.append(el("span", "vacio", "este Pokémon no tiene ataques que hagan daño"));
+    } else {
+      if (!opciones.some((o) => o.id === estado.preview.dano.movimiento)) {
+        estado.preview.dano.movimiento = opciones[0].id;
+      }
+      mandos.append(selector(opciones, estado.preview.dano.movimiento, (v) => {
+        estado.preview.dano.movimiento = v;
+        pintaPreview();
+      }));
+    }
+  }
+
+  // El clima y las pantallas son los del panel de daño a propósito: el clima
+  // es uno, y tenerlo en dos sitios con dos valores distintos sería mentir.
+  mandos.append(selector(
+    [
+      { id: "none", name: "sin clima" },
+      { id: "sun", name: "Sol" },
+      { id: "rain", name: "Lluvia" },
+      { id: "sand", name: "Tormenta de arena" },
+      { id: "snow", name: "Nieve" },
+    ],
+    estado.dano.weather,
+    (v) => { estado.dano.weather = v || "none"; pintaPreview(); },
+  ));
+  mandos.append(interruptor("Crítico", estado.dano.critical, (v) => {
+    estado.dano.critical = v;
+    pintaPreview();
+  }));
+  return mandos;
+}
+
+/** Quién mueve antes: tu equipo y sus seis en la misma lista. */
+async function cuerpoVelocidadesPreview(cuerpo, mio) {
+  cuerpo.replaceChildren();
+  cuerpo.append(mandosVelocidadPreview());
+  const resultados = el("div", "dano-cuerpo");
+  resultados.append(el("p", "vacio", "calculando…"));
+  cuerpo.append(resultados);
+
+  const datos = await pideVelocidades(estado.preview.rivales);
+  if (mio !== fichaPreview) return;
+  resultados.replaceChildren();
+  if (!datos) {
+    resultados.append(el("p", "vacio", "no he podido calcular las velocidades"));
+    return;
+  }
+  if (datos.trick_room) {
+    resultados.append(el("p", "suave",
+      "Con Espacio Raro mueve antes el más lento: la lista va al revés."));
+  }
+  // Sin la columna de uso: estos seis los has elegido tú, no el meta.
+  resultados.append(tablaVelocidad(datos, false));
+}
+
+function mandosVelocidadPreview() {
+  const mandos = el("div", "dano-mandos");
+  mandos.append(selector(
+    [
+      { id: "0", name: "sin subidas" },
+      { id: "1", name: "+1 Velocidad" },
+      { id: "2", name: "+2 Velocidad" },
+      { id: "-1", name: "−1 Velocidad" },
+    ],
+    String(estado.velocidad.stage),
+    (v) => { estado.velocidad.stage = Number(v) || 0; pintaPreview(); },
+  ));
+  mandos.append(interruptor("Viento Afín", estado.velocidad.tailwind, (v) => {
+    estado.velocidad.tailwind = v;
+    pintaPreview();
+  }));
+  mandos.append(interruptor("Paralizado", estado.velocidad.paralysed, (v) => {
+    estado.velocidad.paralysed = v;
+    pintaPreview();
+  }));
+  mandos.append(interruptor("Espacio Raro", estado.velocidad.trickRoom, (v) => {
+    estado.velocidad.trickRoom = v;
+    pintaPreview();
+  }));
+  return mandos;
+}
+
+const VEREDICTOS = { gano: "ganas", pierdo: "pierdes", justo: "justo" };
+
+function rejillaPreview(datos) {
+  const tabla = el("table", "tabla-preview");
+
+  const cabecera = el("tr");
+  cabecera.append(el("th", null, ""));
+  for (const suyo of datos.theirs) {
+    const th = el("th");
+    const img = el("img", "mini");
+    img.src = suyo.sprite;
+    img.alt = suyo.name;
+    img.title = suyo.name;
+    img.addEventListener("error", () => {
+      img.remove();
+      th.append(el("span", null, suyo.name));
+    });
+    th.append(img);
+    cabecera.append(th);
+  }
+  cabecera.append(el("th", null, "Balance"));
+  const thead = el("thead");
+  thead.append(cabecera);
+  tabla.append(thead);
+
+  const cuerpo = el("tbody");
+  for (const mio of datos.mine) {
+    const tr = el("tr", mio.bring ? "llevar" : "");
+    const tdNombre = el("td", "preview-nombre");
+    const img = el("img", "mini");
+    img.src = mio.sprite;
+    img.alt = "";
+    img.addEventListener("error", () => img.remove());
+    tdNombre.append(img, el("span", null, mio.name));
+    if (mio.bring) tdNombre.append(el("span", "etiqueta-mio", "llevar"));
+    tr.append(tdNombre);
+
+    for (const suyo of datos.theirs) {
+      // El rival viene como especie entera (`id`), no como una fila del
+      // ranking (`species`): confundirlos dejaba la rejilla en blanco.
+      const cruce = datos.pairs.find((c) => c.mine === mio.species && c.theirs === suyo.id);
+      const td = el("td", "celda-cruce " + (cruce ? VEREDICTOS[cruce.verdict] : ""));
+      if (cruce) {
+        td.textContent = cruce.outgoing ? `${Math.round(cruce.outgoing.percent)}%` : "—";
+        // El color es el resumen; el detalle entero, al pasar el ratón.
+        td.title = detalleCruce(cruce, mio.name, suyo.name);
+      }
+      tr.append(td);
+    }
+    tr.append(celda(`${mio.wins}-${mio.losses}`, "num fuerte"));
+    cuerpo.append(tr);
+  }
+  tabla.append(cuerpo);
+  return tabla;
+}
+
+function detalleCruce(cruce, miNombre, suNombre) {
+  const golpes = (g) => (g
+    ? `${g.move_name} ${g.percent} % (${g.hits ? g.hits + " golpes" : "no tumba"})`
+    : "no le hace nada");
+  let velocidad;
+  if (cruce.my_speed === cruce.their_speed) {
+    velocidad = `empatáis a ${cruce.my_speed} de Velocidad`;
+  } else if (cruce.my_speed > cruce.their_speed) {
+    velocidad = `vas antes (${cruce.my_speed} a ${cruce.their_speed})`;
+  } else {
+    velocidad = `va antes él (${cruce.their_speed} a ${cruce.my_speed})`;
+  }
+  return `${miNombre} -> ${golpes(cruce.outgoing)}\n`
+    + `${suNombre} -> ${golpes(cruce.incoming)}\n${velocidad}`;
+}
+
+async function pidePreview() {
+  try {
+    const r = await fetch("/api/team-preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        team: { regulation: estado.dex.regulation, members: estado.equipo },
+        rivals: estado.preview.rivales,
+      }),
+    });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+// --- Pestañas -------------------------------------------------------------
+//
+// Todo esto vivía en una sola página de 4500 píxeles y había que bajar a
+// buscarlo. Son cuatro herramientas distintas sobre el mismo equipo, así que
+// van en pestañas y se pinta solo la que se mira.
+
+const PESTANAS = [
+  { id: "editor", etiqueta: "Editor", seccion: "#editor" },
+  { id: "dano", etiqueta: "Daño", seccion: "#panel-dano" },
+  { id: "guia", etiqueta: "Guía", seccion: "#guia" },
+  { id: "preview", etiqueta: "Team preview", seccion: "#preview" },
+  { id: "velocidades", etiqueta: "Velocidades", seccion: "#velocidades" },
+  { id: "informes", etiqueta: "Informes", seccion: "#resultado" },
+];
+
+function pintaPestanas() {
+  const barra = $("#pestanas");
+  barra.replaceChildren();
+  for (const p of PESTANAS) {
+    const boton = el("button", "pestana" + (estado.pestana === p.id ? " activa" : ""), p.etiqueta);
+    boton.type = "button";
+    boton.addEventListener("click", () => muestraPestana(p.id));
+    barra.append(boton);
+  }
+  for (const p of PESTANAS) {
+    const seccion = document.querySelector(p.seccion);
+    if (seccion) seccion.hidden = estado.pestana !== p.id;
+  }
+  // El editor se esconde solo cuando no hay hueco elegido, y entonces su
+  // pestaña se quedaría en blanco sin explicar por qué.
+  const sinHueco = estado.seleccion === null || !estado.equipo.length;
+  if (sinHueco && (estado.pestana === "editor" || estado.pestana === "dano")) {
+    const seccion = $(estado.pestana === "editor" ? "#editor" : "#panel-dano");
+    seccion.hidden = false;
+    seccion.replaceChildren(
+      el("p", "vacio", "Elige un Pokémon de tu equipo arriba para verlo aquí."),
+    );
+  }
+}
+
+function muestraPestana(id) {
+  estado.pestana = id;
+  pintaPestanas();
+  if (id === "editor") pintaEditor();
+  if (id === "dano") pintaPanelDano();
+  if (id === "guia") pintaGuia();
+  if (id === "preview") pintaPreview();
+  if (id === "velocidades") pintaVelocidades();
+  // Los informes ya están pintados: los deja `analizar`, que corre siempre.
+}
+
+// --- Guía de aperturas ---------------------------------------------------
+//
+// Los cuatro que llevas no se eligen de uno en uno: sales de dos en dos, y
+// una pareja puede cubrir lo que ninguno de los dos cubre solo. Esto lee la
+// misma rejilla por parejas. Sigue sin ser un 2 contra 2 de verdad: son dos
+// cruces de uno contra uno puestos al lado, sin Protección ni redirección ni
+// ataques que pegan a los dos.
+
+function guiaAperturas(datos) {
+  const bloque = el("div", "aperturas");
+  if (!datos.leads || !datos.leads.length) return bloque;
+
+  bloque.append(el("h3", null, "Por dónde salir"));
+
+  const quien = new Map();
+  for (const m of datos.mine) quien.set(m.species, m);
+  for (const s of datos.theirs) quien.set(s.id, { name: s.name, sprite: s.sprite });
+  const nombres = (ids) => ids.map((x) => (quien.get(x) || {}).name || x).join(", ");
+
+  for (const [i, a] of datos.leads.entries()) {
+    const ficha = el("div", "apertura" + (i === 0 ? " mejor" : ""));
+
+    const cabeza = el("div", "apertura-pareja");
+    for (const id of a.pair) {
+      const uno = quien.get(id) || { name: id };
+      const img = el("img", "mini");
+      img.src = uno.sprite || "";
+      img.alt = "";
+      img.addEventListener("error", () => img.remove());
+      cabeza.append(img, el("span", "apertura-nombre", uno.name));
+    }
+    if (i === 0) cabeza.append(el("span", "etiqueta-mio", "la mejor parada"));
+    ficha.append(cabeza);
+
+    const motivos = el("ul", "apertura-motivos");
+    if (a.covered.length) {
+      motivos.append(el("li", "bien", `Cubrís a ${nombres(a.covered)}`));
+    } else {
+      motivos.append(el("li", "mal", "No gana ningún cruce"));
+    }
+    if (a.threats.length) {
+      const peligro = a.threats.filter((x) => a.danger.includes(x));
+      const resto = a.threats.filter((x) => !a.danger.includes(x));
+      if (peligro.length) {
+        motivos.append(el("li", "mal",
+          `Os gana a los dos y sale antes: ${nombres(peligro)}`));
+      }
+      if (resto.length) {
+        motivos.append(el("li", "aviso", `Os gana a los dos: ${nombres(resto)}`));
+      }
+    }
+    if (a.outsped.length) {
+      motivos.append(el("li", "suave", `Más rápidos que los dos: ${nombres(a.outsped)}`));
+    }
+    ficha.append(motivos);
+    bloque.append(ficha);
+  }
+
+  bloque.append(el("p", "suave",
+    "Cubrir es que uno de los dos gane el cruce; la amenaza es la que os gana "
+    + "a los dos, y pesa el doble porque decide el turno uno. Son dos cruces de "
+    + "uno contra uno, no un 2 contra 2: no hay Protección, ni redirección, ni "
+    + "ataques que pegan a los dos."));
+  return bloque;
+}
+
+// --- Guía de uso del equipo (RF-24) --------------------------------------
+//
+// Los informes miran el equipo como un bloque; esto lo mira **de dos en
+// dos**, que es como se juega en dobles. Dos Pokémon que por separado están
+// bien pueden compartir debilidad y caerse juntos al primer ataque, y eso no
+// se ve en ninguna otra pestaña.
+//
+// No es un plan de partida: sabe de tipos, de Velocidad y de los roles que
+// declara cada set, y no sabe de secuencias.
+
+let fichaGuia = 0;
+
+async function pintaGuia() {
+  const seccion = $("#guia");
+  if (!estado.equipo.length) {
+    seccion.replaceChildren(
+      el("p", "vacio", "Monta tu equipo y te digo cómo se usa."),
+    );
+    return;
+  }
+  if (!seccion.childElementCount) seccion.append(el("p", "vacio", "calculando…"));
+
+  const mio = ++fichaGuia;
+  const datos = await pideGuia();
+  if (mio !== fichaGuia) return;
+  seccion.replaceChildren();
+  if (!datos) {
+    seccion.append(el("p", "vacio", "no he podido calcular la guía"));
+    return;
+  }
+
+  seccion.append(el("h2", null, "Cómo se usa este equipo"));
+  const nucleo = bloqueNucleo(datos);
+  if (nucleo) seccion.append(nucleo);
+  seccion.append(bloqueMiembros(datos));
+  if (datos.pairs.length) seccion.append(bloqueParejas(datos));
+  const falta = bloqueFalta(datos);
+  if (falta) seccion.append(falta);
+  if (datos.unchecked.length) {
+    const avisos = el("ul", "guia-pendientes");
+    for (const x of datos.unchecked) avisos.append(el("li", null, x));
+    seccion.append(el("h3", null, "Lo que no he podido mirar"), avisos);
+  }
+  seccion.append(el("p", "suave",
+    "Esto sabe de tipos, de Velocidad y de los roles que declara cada set. "
+    + "No sabe de secuencias: no entiende que protejas un turno para colocar "
+    + "algo, ni que sacrifiques uno para que entre otro. El plan lo pones tú."));
+}
+
+/** El nombre en español de un tipo, de la misma lista que usa el informe. */
+function nombreTipo(id) {
+  const encontrado = (estado.dex.types || []).find((t) => t.id === id);
+  return encontrado ? encontrado.name : id;
+}
+
+function chips(tipos) {
+  const caja = el("span", "guia-chips");
+  for (const t of tipos) caja.append(chipTipo(t, nombreTipo(t)));
+  return caja;
+}
+
+function bloqueNucleo(datos) {
+  if (!datos.core) return null;
+  const [a, b] = datos.core;
+  const p = datos.pairs.find((x) => x.a === a && x.b === b);
+  if (!p) return null;
+  const caja = el("div", "guia-nucleo");
+  caja.append(el("span", "etiqueta-mio", "núcleo"));
+  caja.append(el("strong", null, `${p.name_a} + ${p.name_b}`));
+  const tapadas = p.a_covers_b.length + p.b_covers_a.length;
+  let dicho = `se tapan ${tapadas} debilidad${tapadas === 1 ? "" : "es"}`;
+  dicho += p.shared.length
+    ? `, pero comparten ${p.shared.map(nombreTipo).join(", ")}`
+    : " y no comparten ninguna";
+  if (p.together !== null) dicho += `; juntos el ${porcentaje(p.together)}`;
+  caja.append(el("span", "suave", dicho));
+  return caja;
+}
+
+function bloqueMiembros(datos) {
+  const caja = el("div", "guia-miembros");
+  caja.append(el("h3", null, "Uno por uno"));
+  for (const m of datos.members) {
+    const ficha = el("div", "guia-ficha");
+
+    const cabeza = el("div", "guia-cabeza");
+    const img = el("img", "mini");
+    img.src = m.sprite;
+    img.alt = "";
+    img.addEventListener("error", () => img.remove());
+    cabeza.append(img, el("strong", null, m.name), chips(m.types));
+    cabeza.append(el("span", "num", `${m.speed} Vel`));
+    ficha.append(cabeza);
+
+    if (m.roles_es.length) {
+      ficha.append(linea("Hace de", m.roles_es.join(", "), "suave"));
+    }
+    if (m.switch_into.length) {
+      const nombres = m.switch_into.map(
+        (t) => nombreTipo(t) + (m.immune_to.includes(t) ? " (inmune)" : ""),
+      );
+      ficha.append(linea("Le puedes meter a", nombres.join(", "), "bien"));
+    }
+    if (m.weak_to.length) {
+      // El x4 va pegado al tipo: es lo que te mata de un golpe, no una nota.
+      const nombres = m.weak_to.map(
+        (t) => nombreTipo(t) + (m.quad_to.includes(t) ? " x4" : ""),
+      );
+      ficha.append(linea("Le entra", nombres.join(", "), "mal"));
+    }
+    if (m.threatens.length) {
+      ficha.append(linea("Pega fuerte a", m.threatens.map(nombreTipo).join(", "), ""));
+    } else {
+      ficha.append(linea("Pega fuerte a", "nada, con los ataques que lleva", "aviso"));
+    }
+    caja.append(ficha);
+  }
+  return caja;
+}
+
+function linea(etiqueta, texto, clase) {
+  const fila = el("div", "guia-linea");
+  fila.append(el("span", "guia-etiqueta", etiqueta));
+  fila.append(el("span", clase, texto));
+  return fila;
+}
+
+function bloqueParejas(datos) {
+  const caja = el("div", "guia-parejas");
+  caja.append(el("h3", null, "De dos en dos"));
+  for (const p of datos.pairs) {
+    const ficha = el("div", "guia-pareja" + (p.shared.length ? " comparten" : ""));
+
+    const cabeza = el("div", "guia-cabeza");
+    for (const [nombre, sprite] of [[p.name_a, p.sprite_a], [p.name_b, p.sprite_b]]) {
+      const img = el("img", "mini");
+      img.src = sprite;
+      img.alt = "";
+      img.addEventListener("error", () => img.remove());
+      cabeza.append(img, el("span", "apertura-nombre", nombre));
+    }
+    if (p.together !== null) {
+      cabeza.append(el("span", "suave", `juntos el ${porcentaje(p.together)}`));
+    }
+    ficha.append(cabeza);
+
+    if (p.b_covers_a.length) {
+      ficha.append(linea(
+        `${p.name_b} entra a`,
+        `${p.b_covers_a.map(nombreTipo).join(", ")} — lo que le duele a ${p.name_a}`,
+        "bien",
+      ));
+    }
+    if (p.a_covers_b.length) {
+      ficha.append(linea(
+        `${p.name_a} entra a`,
+        `${p.a_covers_b.map(nombreTipo).join(", ")} — lo que le duele a ${p.name_b}`,
+        "bien",
+      ));
+    }
+    if (p.shared.length) {
+      // Decir "x4" sin decir a quién no sirve de nada: casi siempre le entra
+      // x4 a uno solo, y es a ese al que no puedes dejar delante.
+      const uno = datos.members.find((m) => m.member === p.a);
+      const otro = datos.members.find((m) => m.member === p.b);
+      const nombres = p.shared.map((t) => {
+        const cuadruple = [uno, otro]
+          .filter((m) => m && m.quad_to.includes(t))
+          .map((m) => m.name);
+        return nombreTipo(t) + (cuadruple.length ? ` (x4 a ${cuadruple.join(" y ")})` : "");
+      });
+      ficha.append(linea("Los dos caen a", nombres.join(", "), "mal"));
+    }
+    if (!p.a_covers_b.length && !p.b_covers_a.length && !p.shared.length) {
+      ficha.append(el("div", "suave", "Ni se tapan ni comparten: van a lo suyo."));
+    }
+    caja.append(ficha);
+  }
+  return caja;
+}
+
+function bloqueFalta(datos) {
+  if (!datos.missing_roles.length && !datos.uncovered.length) return null;
+  const caja = el("div", "guia-falta");
+  caja.append(el("h3", null, "Lo que te falta jugar"));
+  if (datos.missing_roles.length) {
+    caja.append(linea("Sin cubrir", datos.missing_roles.join(", "), "aviso"));
+  }
+  if (datos.uncovered.length) {
+    caja.append(linea(
+      "Nadie pega fuerte a",
+      datos.uncovered.map(nombreTipo).join(", "),
+      "aviso",
+    ));
+  }
+  return caja;
+}
+
+async function pideGuia() {
+  try {
+    const r = await fetch("/api/team-guide", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        team: { regulation: estado.dex.regulation, members: estado.equipo },
+      }),
+    });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  }
 }

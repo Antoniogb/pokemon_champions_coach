@@ -4,6 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Champions Coach</title>
+<meta name="theme-color" content="#11141a">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" href="/static/icon-192.png" sizes="192x192">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<!-- iOS no lee el manifest: la pantalla completa y el nombre van aparte. -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Champions">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -28,7 +38,13 @@
     <div id="huecos" class="huecos"></div>
   </section>
 
+  <nav id="pestanas" class="pestanas"></nav>
+
   <section id="editor" class="editor" hidden></section>
+
+  <section id="panel-dano" class="editor" hidden></section>
+
+  <section id="guia" class="guia" hidden></section>
 
   <dialog id="dlg-importar">
     <h3>Pega el equipo</h3>
@@ -40,6 +56,10 @@
     </div>
   </dialog>
 
+  <section id="preview" class="preview"></section>
+
+  <section id="velocidades" class="velocidades" hidden></section>
+
   <section id="resultado"></section>
 </main>
 
@@ -47,5 +67,6 @@
 <script src="/static/picker.js"></script>
 <script src="/static/render.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/pwa.js"></script>
 </body>
 </html>

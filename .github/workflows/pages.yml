@@ -1,0 +1,57 @@
+# Publica la versión sin servidor en GitHub Pages.
+#
+# La BD no está en git (la genera `pull`, ver .gitignore), así que aquí se
+# vuelve a generar antes de construir. Eso tiene un efecto secundario útil:
+# cada despliegue sale con las estadísticas de uso del día.
+#
+# Para que esto funcione hay que poner, una vez, en Settings -> Pages,
+# "Source: GitHub Actions".
+name: Publicar en Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Un despliegue a la vez; si llega otro, que espere en vez de pisarlo.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  construir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Instalar
+        run: uv sync --frozen
+
+      - name: Generar la base de datos
+        run: uv run python -m champions_coach.ingest.pull
+
+      - name: Construir el sitio
+        run: uv run python -m champions_coach build-static
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  publicar:
+    needs: construir
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    steps:
+      - id: despliegue
+        uses: actions/deploy-pages@v4

@@ -10,6 +10,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -352,8 +353,37 @@ def test_el_dex_trae_todo_lo_que_la_pagina_espera(cliente: TestClient) -> None:
         "categories",
         "limits",
         "formula",
+        "features",
     }
     assert esperados <= set(cliente.get("/api/dex").json())
+
+
+def test_el_dex_declara_lo_que_la_api_sabe_hacer(cliente: TestClient) -> None:
+    """Contrato con `CAPACIDADES` de `app.js`.
+
+    Los campos de arriba solo pillan al servidor viejo cuando le falta algo
+    en la respuesta. Un campo de **entrada** nuevo no se nota: Pydantic se
+    traga lo que no conoce. Pasó con `rivals`: la página pedía los seis del
+    rival y un servidor de antes contestaba con el meta, sin error ninguno.
+    """
+    declaradas = set(cliente.get("/api/dex").json()["features"])
+    assert {"rivals", "preview-leads", "team-guide"} <= declaradas
+
+    # Y cada capacidad declarada tiene que ser verdad, no una promesa.
+    equipo = {"regulation": "M-C", "members": [{"species": "garchomp"}]}
+    assert cliente.post("/api/team-guide", json={"team": equipo}).status_code == 200
+
+    preview = cliente.post(
+        "/api/team-preview",
+        json={"team": equipo, "rivals": ["kingambit"]},
+    ).json()
+    assert "leads" in preview
+
+    velocidades = cliente.post(
+        "/api/speeds", json={"team": equipo, "rivals": ["kingambit"], "top": 50}
+    ).json()
+    suyos = [f for f in velocidades["rows"] if not f["mine"]]
+    assert [f["species"] for f in suyos] == ["kingambit"], "`rivals` manda sobre `top`"
 
 
 def test_el_set_mas_usado_es_el_mismo_que_propone_el_consejero(cliente: TestClient) -> None:
@@ -541,3 +571,401 @@ def test_contra_el_meta_admite_pedir_muchos(cliente: TestClient) -> None:
     # quién hacer caso.
     usos = [t["usage"] for t in datos["targets"]]
     assert min(usos) < 0.01, "la cola del meta es gente que casi nadie lleva"
+
+
+def test_cuanto_te_pega_el_meta(cliente: TestClient) -> None:
+    """La otra pregunta: no "¿a quién tumbo?" sino "¿quién me tumba?"."""
+    datos = cliente.post(
+        "/api/meta-damage",
+        json={
+            "member": {
+                "species": "garchomp",
+                "sp": {"hp": 2, "atk": 32, "spe": 32},
+                "nature": "jolly",
+                "moves": ["earthquake"],
+            },
+            "direction": "incoming",
+            "top": 12,
+        },
+    ).json()
+
+    assert datos["direction"] == "incoming"
+    assert not datos["move"], "aquí el movimiento es de cada atacante, no uno global"
+    assert datos["targets"]
+
+    for t in datos["targets"]:
+        # Cada fila dice con qué te pega: sin eso el número no se puede usar.
+        assert t["move"] and t["move_name"] and t["move_type"]
+        assert t["max"] > 0, "los que no hacen daño no salen"
+
+    # Del que más te pega al que menos.
+    maximos = [t["max_percent"] for t in datos["targets"]]
+    assert maximos == sorted(maximos, reverse=True)
+
+
+def test_el_meta_te_pega_con_lo_que_lleva_de_verdad(cliente: TestClient) -> None:
+    """No con lo que podría aprender: eso pintaría un meta que no existe."""
+    datos = cliente.post(
+        "/api/meta-damage",
+        json={
+            "member": {"species": "garchomp", "moves": ["earthquake"]},
+            "direction": "incoming",
+            "top": 5,
+        },
+    ).json()
+
+    config = load_config(RAIZ / "config.toml")
+    with MetaStats(config.sqlite_path) as stats:
+        for t in datos["targets"]:
+            suyo = most_used_set(t["species"], stats)
+            assert t["move"] in suyo.moves, f"{t['name']} no lleva {t['move']}"
+
+
+def test_en_la_que_entra_no_hace_falta_movimiento(cliente: TestClient) -> None:
+    """Y en la que sale sí: sin él no hay nada que calcular."""
+    sin_movimiento = {
+        "member": {"species": "garchomp", "moves": ["earthquake"]},
+        "top": 3,
+    }
+    assert cliente.post("/api/meta-damage", json=sin_movimiento).status_code == 404
+    entrante = {**sin_movimiento, "direction": "incoming"}
+    assert cliente.post("/api/meta-damage", json=entrante).status_code == 200
+
+
+def test_la_tabla_de_velocidades_mezcla_tu_equipo_con_el_meta(cliente: TestClient) -> None:
+    """En la misma lista, no en dos: la pregunta es a quién le ganas."""
+    datos = cliente.post(
+        "/api/speeds",
+        json={
+            "team": {
+                "regulation": "M-C",
+                "members": [
+                    {
+                        "species": "garchomp",
+                        "nature": "jolly",
+                        "sp": {"hp": 2, "atk": 32, "spe": 32},
+                        "moves": ["earthquake"],
+                    }
+                ],
+            },
+            "top": 10,
+        },
+    ).json()
+
+    assert any(f["mine"] for f in datos["rows"])
+    assert any(not f["mine"] for f in datos["rows"])
+
+    velocidades = [f["speed"] for f in datos["rows"]]
+    assert velocidades == sorted(velocidades, reverse=True)
+
+    # Lo que lleve Pañuelo tiene que decir por qué va tan rápido.
+    conpanuelo = [f for f in datos["rows"] if any("Pañuelo" in x for x in f["applied"])]
+    for f in conpanuelo:
+        assert f["speed"] > f["base_speed"]
+
+
+def test_las_velocidades_contra_rivales_concretos(cliente: TestClient) -> None:
+    """En el team preview la lista ya la has puesto tú: no vale el meta."""
+    datos = cliente.post(
+        "/api/speeds",
+        json={
+            "team": {
+                "regulation": "M-C",
+                "members": [{"species": "garchomp", "nature": "jolly", "sp": {"spe": 32}}],
+            },
+            "rivals": ["kingambit", "pelipper"],
+            "top": 50,
+        },
+    ).json()
+
+    suyos = [f["species"] for f in datos["rows"] if not f["mine"]]
+    assert sorted(suyos) == ["kingambit", "pelipper"], "`top` se ignora si hay rivales"
+    assert [f["species"] for f in datos["rows"] if f["mine"]] == ["garchomp"]
+
+    velocidades = [f["speed"] for f in datos["rows"]]
+    assert velocidades == sorted(velocidades, reverse=True)
+
+
+def test_las_velocidades_con_un_rival_que_no_existe(cliente: TestClient) -> None:
+    r = cliente.post(
+        "/api/speeds",
+        json={
+            "team": {"regulation": "M-C", "members": [{"species": "garchomp"}]},
+            "rivals": ["pikablu"],
+        },
+    )
+    assert r.status_code == 404
+
+
+def test_el_dano_contra_rivales_concretos(cliente: TestClient) -> None:
+    datos = cliente.post(
+        "/api/meta-damage",
+        json={
+            "member": {
+                "species": "garchomp",
+                "nature": "jolly",
+                "sp": {"atk": 32, "spe": 32},
+                "moves": ["earthquake"],
+            },
+            "move": "earthquake",
+            "rivals": ["incineroar", "rillaboom"],
+            "top": 100,
+        },
+    ).json()
+
+    assert [t["species"] for t in datos["targets"]] == ["incineroar", "rillaboom"]
+
+
+def test_el_dano_que_recibes_de_rivales_concretos(cliente: TestClient) -> None:
+    """La otra dirección: con qué te pega más fuerte cada uno de los suyos."""
+    datos = cliente.post(
+        "/api/meta-damage",
+        json={
+            "member": {"species": "garchomp", "nature": "jolly", "moves": ["earthquake"]},
+            "direction": "incoming",
+            "rivals": ["incineroar"],
+        },
+    ).json()
+
+    assert [t["species"] for t in datos["targets"]] == ["incineroar"]
+    assert datos["targets"][0]["move_name"], "dice con qué te pega"
+
+
+def test_el_espacio_raro_invierte_la_tabla(cliente: TestClient) -> None:
+    equipo = {
+        "regulation": "M-C",
+        "members": [{"species": "garchomp", "nature": "jolly", "sp": {"spe": 32}}],
+    }
+    normal = cliente.post("/api/speeds", json={"team": equipo, "top": 8}).json()
+    raro = cliente.post("/api/speeds", json={"team": equipo, "top": 8, "trick_room": True}).json()
+
+    assert raro["trick_room"]
+    assert [f["name"] for f in raro["rows"]] == [f["name"] for f in normal["rows"]][::-1]
+
+
+def test_la_tabla_de_velocidades_solo_con_tu_equipo(cliente: TestClient) -> None:
+    datos = cliente.post(
+        "/api/speeds",
+        json={
+            "team": {
+                "regulation": "M-C",
+                "members": [{"species": "garchomp"}, {"species": "incineroar"}],
+            },
+            "top": 0,
+        },
+    ).json()
+    assert len(datos["rows"]) == 2
+    assert all(f["mine"] for f in datos["rows"])
+
+
+def test_el_cruce_dice_quien_mueve_antes(cliente: TestClient) -> None:
+    """En dobles da igual que le quites el 95 % si te tumba antes."""
+    datos = cliente.post(
+        "/api/matchup",
+        json={
+            "member": {
+                "species": "garchomp",
+                "nature": "jolly",
+                "sp": {"hp": 2, "atk": 32, "spe": 32},
+                "moves": ["earthquake"],
+            },
+            "rival": "incineroar",
+        },
+    ).json()
+
+    v = datos["speed"]
+    assert v["faster"] == "mine", "Garchomp con 32 en Velocidad le gana a Incineroar"
+    assert v["difference"] == v["mine"]["speed"] - v["rival"]["speed"]
+
+
+def test_el_clima_del_panel_cambia_quien_va_antes(cliente: TestClient) -> None:
+    """Venusaur con Clorofila a pleno sol adelanta a un Garchomp rápido."""
+
+    def cruce(clima: str) -> Any:
+        return cliente.post(
+            "/api/matchup",
+            json={
+                "member": {
+                    "species": "garchomp",
+                    "nature": "jolly",
+                    "sp": {"spe": 32},
+                    "moves": ["earthquake"],
+                },
+                "rival": "venusaur",
+                "field": {"weather": clima},
+            },
+        ).json()["speed"]
+
+    sin_sol = cruce("none")
+    con_sol = cruce("sun")
+    assert sin_sol["faster"] == "mine"
+    assert con_sol["faster"] == "rival"
+    assert con_sol["rival"]["speed"] == sin_sol["rival"]["speed"] * 2
+    # Y deja de avisar de la habilidad, porque ya está en el número.
+    assert sin_sol["rival"]["caveats"] and not con_sol["rival"]["caveats"]
+
+
+def test_el_team_preview_dice_cuatro_y_ensena_la_rejilla(cliente: TestClient) -> None:
+    """Los cuatro son un resumen de algo que se puede mirar: la rejilla."""
+    datos = cliente.post(
+        "/api/team-preview",
+        json={
+            "team": {
+                "regulation": "M-C",
+                "members": [
+                    {
+                        "species": "garchomp",
+                        "nature": "jolly",
+                        "sp": {"atk": 32, "spe": 32},
+                        "moves": ["earthquake", "dragonclaw"],
+                    },
+                    {
+                        "species": "incineroar",
+                        "nature": "sassy",
+                        "sp": {"hp": 31, "def": 15},
+                        "moves": ["flareblitz", "darkestlariat"],
+                    },
+                ],
+            },
+            "rivals": ["rillaboom", "kingambit", "pelipper"],
+        },
+    ).json()
+
+    assert len(datos["theirs"]) == 3
+    assert len(datos["pairs"]) == 6, "dos míos por tres suyos"
+    assert len(datos["mine"]) == 2
+
+    # Con menos de cuatro, se llevan todos los que hay.
+    assert len(datos["bring"]) == 2
+    assert all(m["bring"] for m in datos["mine"])
+
+    # El orden es por balance, y el balance cuadra con los veredictos.
+    for fila in datos["mine"]:
+        suyos = [p for p in datos["pairs"] if p["mine"] == fila["species"]]
+        assert fila["wins"] == sum(1 for p in suyos if p["verdict"] == "gano")
+        assert fila["losses"] == sum(1 for p in suyos if p["verdict"] == "pierdo")
+        assert fila["score"] == fila["wins"] - fila["losses"]
+
+
+def test_la_guia_del_equipo_trae_cada_uno_y_las_parejas(cliente: TestClient) -> None:
+    datos = cliente.post(
+        "/api/team-guide",
+        json={
+            "team": {
+                "regulation": "M-C",
+                "members": [
+                    {
+                        "species": "garchomp",
+                        "nature": "jolly",
+                        "sp": {"atk": 32, "spe": 32},
+                        "moves": ["earthquake", "protect"],
+                    },
+                    {
+                        "species": "incineroar",
+                        "nature": "adamant",
+                        "moves": ["fakeout", "flareblitz"],
+                    },
+                    {"species": "rillaboom", "nature": "adamant", "moves": ["woodhammer"]},
+                ],
+            }
+        },
+    ).json()
+
+    assert [m["species"] for m in datos["members"]] == [
+        "garchomp",
+        "incineroar",
+        "rillaboom",
+    ]
+    assert len(datos["pairs"]) == 3, "tres miembros son tres parejas"
+
+    chomp = datos["members"][0]
+    assert "electric" in chomp["immune_to"], "Tierra no recibe Eléctrico"
+    assert "electric" in chomp["switch_into"]
+    assert "ice" in chomp["weak_to"]
+    assert "steel" in chomp["threatens"], "Terremoto pega fuerte al Acero"
+    assert chomp["name"] and chomp["sprite"]
+    assert "Fake Out" in datos["members"][1]["roles_es"]
+
+    # El núcleo es la primera pareja, y la puntuación sale de las listas.
+    primera = datos["pairs"][0]
+    assert datos["core"] == [primera["a"], primera["b"]]
+    for p in datos["pairs"]:
+        tapadas = len(p["a_covers_b"]) + len(p["b_covers_a"])
+        assert p["score"] == tapadas - 2 * len(p["shared"])
+        assert set(p["shared_quad"]) <= set(p["shared"])
+
+    # Y el orden de Velocidad cuadra con las velocidades de cada ficha.
+    por_indice = {m["member"]: m["speed"] for m in datos["members"]}
+    velocidades = [por_indice[i] for i in datos["speed_order"]]
+    assert velocidades == sorted(velocidades, reverse=True)
+
+
+def test_la_guia_dice_lo_que_no_ha_podido_mirar(cliente: TestClient) -> None:
+    """Un equipo de uno: sin parejas, sin núcleo, y sin inventarse nada."""
+    datos = cliente.post(
+        "/api/team-guide",
+        json={"team": {"regulation": "M-C", "members": [{"species": "garchomp"}]}},
+    ).json()
+    assert datos["pairs"] == []
+    assert datos["core"] is None
+    assert datos["missing_roles"], "un solo Pokémon no cubre todos los roles"
+
+
+def test_la_guia_de_aperturas_cuadra_con_la_rejilla(cliente: TestClient) -> None:
+    """Cada apertura tiene que poder comprobarse mirando los cruces."""
+    datos = cliente.post(
+        "/api/team-preview",
+        json={
+            "team": {
+                "regulation": "M-C",
+                "members": [
+                    {"species": "garchomp", "nature": "jolly", "moves": ["earthquake"]},
+                    {"species": "incineroar", "nature": "adamant", "moves": ["flareblitz"]},
+                    {"species": "rillaboom", "nature": "adamant", "moves": ["woodhammer"]},
+                ],
+            },
+            "rivals": ["kingambit", "pelipper"],
+        },
+    ).json()
+
+    # Tres candidatos dan tres parejas, sin repetir ninguna.
+    assert len(datos["leads"]) == 3
+    assert len({tuple(a["pair"]) for a in datos["leads"]}) == 3
+
+    cruces = {(p["mine"], p["theirs"]): p["verdict"] for p in datos["pairs"]}
+    for apertura in datos["leads"]:
+        uno, otro = apertura["pair"]
+        for suyo in (s["id"] for s in datos["theirs"]):
+            gana = {cruces[(uno, suyo)], cruces[(otro, suyo)]}
+            assert (suyo in apertura["covered"]) == ("gano" in gana)
+            assert (suyo in apertura["threats"]) == (gana == {"pierdo"})
+        assert apertura["score"] == len(apertura["covered"]) - 2 * len(apertura["threats"])
+        # El peligro es siempre un subconjunto de las amenazas.
+        assert set(apertura["danger"]) <= set(apertura["threats"])
+
+    # Y vienen de mejor a peor.
+    assert [a["score"] for a in datos["leads"]] == sorted(
+        (a["score"] for a in datos["leads"]), reverse=True
+    )
+
+
+def test_sin_dos_para_salir_no_hay_guia_de_aperturas(cliente: TestClient) -> None:
+    datos = cliente.post(
+        "/api/team-preview",
+        json={
+            "team": {"regulation": "M-C", "members": [{"species": "garchomp"}]},
+            "rivals": ["kingambit"],
+        },
+    ).json()
+    assert datos["leads"] == []
+
+
+def test_el_team_preview_con_un_rival_que_no_existe(cliente: TestClient) -> None:
+    r = cliente.post(
+        "/api/team-preview",
+        json={
+            "team": {"regulation": "M-C", "members": [{"species": "garchomp"}]},
+            "rivals": ["pikablu"],
+        },
+    )
+    assert r.status_code == 404

@@ -66,8 +66,9 @@ aprende— o importar un paste. El análisis se recalcula al tocar cualquier cos
 
 Cada hueco trae su **panel de daño**, con dos vistas:
 
-- **Contra uno**: las dos direcciones a la vez —lo que le haces y lo que te
-  hace— porque en dobles una sin la otra no se lee. El rival sale con su set
+- **Contra uno**: quién mueve antes, y las dos direcciones del daño a la vez
+  —lo que le haces y lo que te hace— porque en dobles una sin la otra no se
+  lee. El rival sale con su set
   más jugado, y si quieres otro lo editas ahí mismo (objeto, habilidad,
   naturaleza, SP y movimientos).
 - **Contra el meta**: un ataque tuyo contra los doce más jugados de golpe,
@@ -76,8 +77,93 @@ Cada hueco trae su **panel de daño**, con dos vistas:
 
 El panel dice siempre con qué set ha calculado y qué no está modelado.
 
+Debajo del equipo hay **seis pestañas**: Editor, Daño, Guía, Team preview,
+Velocidades e Informes. Son herramientas distintas sobre el mismo equipo y
+solo se pinta la que miras, así que no hay que bajar media página para
+encontrar nada. Pulsar un Pokémon del equipo te lleva al editor.
+
+La **guía** dice cómo se usa el equipo. Uno por uno: a qué puedes meterlo, qué
+le entra (con el x4 pegado al tipo, que no es lo mismo), a qué pega fuerte con
+los ataques que lleva puestos y de qué roles va. Y **de dos en dos**, que es
+como se juega en dobles: qué debilidades del otro tapa cada uno, cuáles
+comparten —lo que hunde una pareja— y cuánto se juegan juntos de verdad según
+los datos de uso. Sabe de tipos, de Velocidad y de roles; **no sabe de
+secuencias**: el plan lo pones tú.
+
+En el **team preview** pones los seis del rival una vez y preguntas tres
+cosas, en sus propias sub-pestañas:
+
+- **Rejilla** · cuáles cuatro llevar, con la rejilla entera de los seis
+  contra los seis (verde si ganas el cruce, rojo si lo pierdes) y el detalle
+  de cada casilla al pasar el ratón. Encima, **por dónde salir**: las parejas
+  de salida ordenadas por lo que cubren menos lo que las hunde.
+- **Daño** · un ataque tuyo contra los seis suyos, o con qué te pega más
+  fuerte cada uno de ellos. Es la misma tabla del modo meta, pero contra su
+  equipo: aquí ya sabes a quién te enfrentas.
+- **Velocidades** · tu equipo y sus seis en la misma lista, con Viento Afín,
+  parálisis, subidas y Espacio Raro.
+
+Cuenta golpes y Velocidad: **no simula el combate**, así que sirve para
+descartar lo que no funciona, no para decidir por ti.
+
+La **tabla de velocidades**: tu equipo y el meta en la misma lista
+—no en dos— porque la pregunta es a quién le ganas y por cuánto. Con Viento
+Afín, Pañuelo, parálisis, subidas y Espacio Raro, y los empates marcados,
+que un empate es una moneda al aire.
+
 Escucha solo en local: es de un usuario y no tiene login. Las imágenes vienen
 de Showdown; sin red, se ven los nombres.
+
+### En el móvil, sin servidor
+
+La página es una PWA: se instala en la pantalla de inicio y se abre como una
+app —icono, pantalla completa, sin barra de direcciones—, igual en Android
+que en iPhone y iPad. Y no necesita backend: **Python entero corre dentro del
+navegador**.
+
+```bash
+uv run python -m champions_coach build-static
+```
+
+Eso deja en `dist/` un sitio de ficheros sueltos, unos 9 MB, que se sube a
+cualquier alojamiento estático. Hay un workflow en `.github/workflows` que lo
+publica en GitHub Pages; solo hay que poner "Source: GitHub Actions" una vez
+en los ajustes del repo. Para probarlo en local:
+
+```bash
+python -m http.server 8000 --directory dist
+```
+
+Lo que **no** hay es una segunda implementación. La página estática carga
+`api.py` en Pyodide y le habla ASGI directamente (`web/navegador.py`), así
+que el cálculo es el mismo código que sirve uvicorn. Lo único que cambia es
+el cable: `static/estatico.js` intercepta los `fetch("/api/...")` de
+`app.js` y se los pasa a la app montada en el navegador. `app.js` no sabe en
+cuál de los dos mundos está.
+
+Por eso los endpoints son `async def`. En Pyodide no hay hilos, y un endpoint
+`def` normal Starlette lo manda a uno. Está explicado en `api.py`.
+
+La versión de Pyodide va fijada en `estatico.js`. La rama 314 todavía no trae
+los paquetes —se cae al cargar `sqlite3`—, así que hasta que los tenga, ahí no
+se toca.
+
+La primera carga baja unos 20 MB de Python y tarda unos segundos; el service
+worker lo guarda y a partir de ahí abre sin red. El modo sin conexión **solo
+se activa en HTTPS o en localhost**: abriendo por IP el navegador no deja
+registrar un service worker. La caché nunca se adelanta a la red para el
+código de la página, y los sprites, que no cambian, sí se guardan.
+
+Los iconos salen de `static/icon.svg`.
+
+### Con servidor, en el PC
+
+```bash
+uv run python -m champions_coach web --host 0.0.0.0
+```
+
+Es lo cómodo para desarrollar: no hay que reconstruir nada y los estáticos se
+leen del disco en cada petición.
 
 Cuánto daño hace un golpe (RF-18):
 

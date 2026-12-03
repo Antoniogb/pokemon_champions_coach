@@ -1,0 +1,9 @@
+<!-- Fuente de los iconos. Los PNG salen de aqui (ver README). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#11141a"/>
+  <circle cx="256" cy="256" r="190" fill="#e6e9ef"/>
+  <path d="M66 256a190 190 0 0 1 380 0z" fill="#6ea8fe"/>
+  <rect x="66" y="242" width="380" height="28" fill="#11141a"/>
+  <circle cx="256" cy="256" r="62" fill="#11141a"/>
+  <circle cx="256" cy="256" r="46" fill="#e6e9ef"/>
+</svg>

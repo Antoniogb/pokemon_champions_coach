@@ -527,3 +527,170 @@ dialog textarea {
 .dano-bloque.meta .tabla-dano { display: block; max-height: 26rem; overflow-y: auto; }
 .dano-bloque.meta .tabla-dano tbody { display: table; width: 100%; }
 .tabla-dano td.uso { width: 4.5rem; }
+.tabla-dano td.mov { white-space: nowrap; }
+.tabla-dano td.mov .tipo { margin-left: 0.35rem; }
+
+/* Con la columna del movimiento, el resumen se quedaba en un canalillo y
+   las filas crecían a tres líneas. Se le da sitio y se deja scroll lateral
+   si la ventana es estrecha, que es mejor que apilar texto. */
+.dano-bloque.meta .tabla-dano tbody { min-width: 46rem; }
+.dano-bloque.meta .tabla-dano td.suave { white-space: nowrap; }
+.dano-bloque.meta .tabla-dano td.barra { width: 24%; }
+.dano-bloque.meta .tabla-dano { overflow-x: auto; }
+.dano-bloque.meta .tabla-dano td.ko { width: 6.5rem; }
+.dano-bloque.meta .tabla-dano td.barra { width: 34%; min-width: 11rem; }
+
+/* --- Tabla de velocidades ----------------------------------------------- */
+.velocidades {
+  background: var(--panel); border: 1px solid var(--borde);
+  border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 1rem;
+}
+.velocidades h2 { margin: 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--suave); }
+.velocidades .dano-mandos { width: auto; margin-left: auto; padding-top: 0; }
+.tabla-velocidad { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 0.7rem; }
+.tabla-velocidad td { padding: 0.25rem 0.5rem; border-bottom: 1px solid rgba(255,255,255,0.05); }
+.tabla-velocidad tr.mio { background: rgba(110,168,254,0.10); }
+.tabla-velocidad tr.mio td:first-child { box-shadow: inset 3px 0 0 var(--acento); }
+.tabla-velocidad td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tabla-velocidad td.fuerte { font-weight: 700; }
+.tabla-velocidad td.suave { color: var(--suave); font-size: 0.78rem; }
+.tabla-velocidad td.empate { color: var(--aviso); font-size: 0.78rem; white-space: nowrap; }
+.tabla-velocidad td.aviso-velocidad { font-style: italic; }
+.tabla-velocidad img.mini {
+  width: 28px; height: 28px; object-fit: contain; image-rendering: pixelated;
+  vertical-align: middle; margin-right: 0.4rem;
+}
+.etiqueta-mio {
+  margin-left: 0.45rem; font-size: 0.62rem; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--acento); border: 1px solid var(--acento);
+  border-radius: 4px; padding: 0.02rem 0.28rem;
+}
+
+/* Quién va antes, encima de las dos tablas del cruce. */
+.duelo-velocidad {
+  grid-column: 1 / -1; border: 1px solid var(--borde); border-radius: 8px;
+  padding: 0.6rem 0.8rem; margin-bottom: 0.2rem;
+}
+.duelo-velocidad .verdicto { margin: 0 0 0.4rem; font-size: 0.9rem; font-weight: 600; }
+.duelo-velocidad .verdicto.ganas { color: var(--bueno); }
+.duelo-velocidad .verdicto.pierdes { color: var(--malo); }
+.duelo-velocidad .verdicto.empate { color: var(--aviso); }
+.duelo-lados { display: flex; gap: 2.2rem; flex-wrap: wrap; }
+.duelo-lado { display: flex; align-items: baseline; gap: 0.5rem; font-size: 0.82rem; }
+.duelo-nombre { color: var(--suave); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em; }
+.duelo-cifra { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.duelo-lado .suave { color: var(--suave); }
+.duelo-lado .aviso-velocidad { color: var(--aviso); font-style: italic; }
+
+
+/* --- Team preview ------------------------------------------------------- */
+.preview {
+  background: var(--panel); border: 1px solid var(--borde);
+  border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 1rem;
+}
+.preview h2 { margin: 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--suave); }
+.preview-rivales { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.7rem 0; }
+.preview-rivales .hueco { width: 86px; min-height: 86px; padding: 0.3rem; }
+.preview-rivales .hueco img { width: 48px; height: 48px; }
+.preview-rivales .hueco .nombre { font-size: 0.7rem; }
+.tabla-preview { border-collapse: collapse; font-size: 0.82rem; margin-top: 0.4rem; }
+.tabla-preview th {
+  padding: 0.25rem 0.4rem; font-weight: 600; color: var(--suave);
+  font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em;
+}
+.tabla-preview td { padding: 0.25rem 0.4rem; border: 1px solid rgba(255,255,255,0.06); }
+.tabla-preview img.mini { width: 34px; height: 34px; object-fit: contain; image-rendering: pixelated; vertical-align: middle; }
+.preview-nombre { white-space: nowrap; }
+.preview-nombre img.mini { margin-right: 0.4rem; }
+.tabla-preview tr.llevar { background: rgba(110,168,254,0.08); }
+.celda-cruce { text-align: center; font-variant-numeric: tabular-nums; cursor: help; }
+.celda-cruce.ganas { background: rgba(109,197,120,0.22); color: var(--bueno); }
+.celda-cruce.pierdes { background: rgba(229,115,115,0.20); color: var(--malo); }
+.celda-cruce.justo { background: rgba(230,180,80,0.14); color: var(--aviso); }
+.preview-cuerpo .suave { color: var(--suave); font-size: 0.78rem; margin-top: 0.7rem; max-width: 62rem; }
+
+
+/* --- Pestañas ----------------------------------------------------------- */
+.pestanas {
+  display: flex; gap: 0.3rem; margin-bottom: 1rem;
+  border-bottom: 1px solid var(--borde); flex-wrap: wrap;
+}
+.pestana {
+  background: transparent; border: 0; border-bottom: 2px solid transparent;
+  border-radius: 0; color: var(--suave); cursor: pointer;
+  padding: 0.5rem 0.9rem; font-size: 0.88rem;
+}
+.pestana:hover { color: var(--texto); filter: none; }
+.pestana.activa { color: var(--acento); border-bottom-color: var(--acento); font-weight: 600; }
+
+#panel-dano h2 { margin: 0 0 0.2rem; font-size: 1rem; }
+#panel-dano .dano { margin-top: 0.4rem; border-top: 0; padding-top: 0; }
+
+
+/* --- Guia de aperturas --------------------------------------------------- */
+.aperturas { margin: 0.6rem 0 1rem; }
+.aperturas h3 {
+  margin: 0 0 0.5rem; font-size: 0.72rem; text-transform: uppercase;
+  letter-spacing: 0.07em; color: var(--suave);
+}
+.apertura {
+  border: 1px solid var(--borde); border-radius: 8px;
+  padding: 0.5rem 0.7rem; margin-bottom: 0.45rem;
+}
+.apertura.mejor { border-color: var(--acento); background: rgba(110,168,254,0.06); }
+.apertura-pareja { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
+.apertura-pareja img.mini {
+  width: 34px; height: 34px; object-fit: contain; image-rendering: pixelated;
+}
+.apertura-nombre { font-weight: 600; margin-right: 0.5rem; }
+.apertura-motivos {
+  margin: 0.35rem 0 0; padding-left: 1.1rem; font-size: 0.82rem; line-height: 1.5;
+}
+.apertura-motivos .bien { color: var(--bueno); }
+.apertura-motivos .mal { color: var(--malo); }
+.apertura-motivos .aviso { color: var(--aviso); }
+.apertura-motivos .suave { color: var(--suave); }
+
+
+/* --- Guía de uso del equipo --------------------------------------------- */
+.guia {
+  background: var(--panel); border: 1px solid var(--borde);
+  border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 1rem;
+}
+.guia h2 { margin: 0 0 0.6rem; font-size: 1rem; }
+.guia h3 {
+  margin: 1rem 0 0.4rem; font-size: 0.72rem; text-transform: uppercase;
+  letter-spacing: 0.07em; color: var(--suave);
+}
+.guia-nucleo {
+  display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
+  border: 1px solid var(--acento); background: rgba(110,168,254,0.07);
+  border-radius: 8px; padding: 0.5rem 0.7rem; font-size: 0.88rem;
+}
+.guia-ficha, .guia-pareja {
+  border: 1px solid var(--borde); border-radius: 8px;
+  padding: 0.5rem 0.7rem; margin-bottom: 0.4rem;
+}
+.guia-pareja.comparten { border-color: rgba(229,115,115,0.45); }
+.guia-cabeza {
+  display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;
+  margin-bottom: 0.25rem;
+}
+.guia-cabeza img.mini {
+  width: 34px; height: 34px; object-fit: contain; image-rendering: pixelated;
+}
+.guia-cabeza .num { margin-left: auto; color: var(--suave); font-size: 0.8rem; }
+.guia-chips { display: inline-flex; gap: 0.2rem; }
+.guia-linea {
+  display: flex; gap: 0.4rem; font-size: 0.82rem; line-height: 1.5;
+  flex-wrap: wrap;
+}
+.guia-etiqueta { color: var(--suave); min-width: 9.5rem; }
+.guia-linea .bien { color: var(--bueno); }
+.guia-linea .mal { color: var(--malo); }
+.guia-linea .aviso { color: var(--aviso); }
+.guia-pendientes { margin: 0; padding-left: 1.1rem; color: var(--suave); font-size: 0.8rem; }
+.guia > .suave { color: var(--suave); font-size: 0.78rem; margin: 0.9rem 0 0; max-width: 62rem; }
+
+#preview .modos { margin: 0.2rem 0 0.6rem; }
+#preview .dano-mandos { margin-bottom: 0.6rem; }

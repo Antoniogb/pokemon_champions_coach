@@ -29,10 +29,11 @@ from champions_coach.legality import LegalityReport, validate_team
 from champions_coach.meta import MetaStats
 from champions_coach.models import Team
 from champions_coach.regulation import Regulation
-from champions_coach.render import build_context
+from champions_coach.render import build_context, render_synergy
 from champions_coach.report import TeamReport
 from champions_coach.reports.meta import MetaReport, meta_report
 from champions_coach.reports.roles import RoleReport, role_report
+from champions_coach.reports.synergy import SynergyReport, synergy_report
 from champions_coach.reports.types import TypeReport, type_report
 
 MAX_MESSAGES = 8
@@ -113,6 +114,10 @@ class Reports:
     types: TypeReport
     roles: RoleReport
     meta: MetaReport
+    synergy: SynergyReport | None = None
+    """Las parejas del equipo. Opcional para no romper a quien construya
+    `Reports` a mano, pero `refresh` la calcula siempre."""
+
     candidates: tuple[CandidateList, ...] = ()
     """Candidatos **ya verificados** para los roles que faltan.
 
@@ -123,6 +128,8 @@ class Reports:
 
     def as_text(self, team: Team) -> str:
         partes = [build_context(team, self.legality, self.types, self.roles, self.meta)]
+        if self.synergy is not None:
+            partes.append(render_synergy(self.synergy))
         if self.candidates:
             partes.append(_candidatos_como_texto(self.candidates))
         return "\n".join(partes)
@@ -162,6 +169,7 @@ class SessionState:
             types=type_report(self.team, dex),
             roles=roles,
             meta=meta_report(self.team, dex, stats, top=top),
+            synergy=synergy_report(self.team, dex, stats, roles=roles),
             candidates=tuple(candidatos),
         )
         return self.reports

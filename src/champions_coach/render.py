@@ -16,7 +16,9 @@ from champions_coach.models import Team
 from champions_coach.report import TeamReport
 from champions_coach.reports.meta import MetaReport
 from champions_coach.reports.roles import RoleReport
+from champions_coach.reports.synergy import PairSynergy, SynergyReport
 from champions_coach.reports.types import TypeReport
+from champions_coach.typechart import TYPE_NAMES_ES
 
 ANCHO = 72
 COMPARTIDA_MIN = 2
@@ -100,6 +102,69 @@ def render_roles(informe: RoleReport) -> str:
             lineas.append(f"    - {hueco.name_es}: {hueco.description}")
     else:
         lineas.append("  Cubres todos los roles del vocabulario.")
+    lineas.extend(_pendientes(informe.unchecked))
+    return "\n".join(lineas)
+
+
+MAX_PAREJAS = 6
+"""Cuántas parejas imprimir. Con seis miembros hay quince, y no caben todas."""
+
+
+def _tipos_es(tipos: tuple[str, ...]) -> str:
+    return ", ".join(TYPE_NAMES_ES.get(t, t) for t in tipos)
+
+
+def render_synergy(informe: SynergyReport) -> str:
+    """Las parejas del equipo, que es como se juega. RF-26.
+
+    Se imprimen las mejores y **todas** las que comparten debilidad: lo malo
+    no se recorta, porque es justo lo que hay que saber antes de sacar dos
+    juntos.
+    """
+    lineas = [titulo("SINERGIAS (parejas)")]
+    if not informe.pairs:
+        lineas.append("  Hace falta más de un Pokémon para hablar de parejas.")
+        lineas.extend(_pendientes(informe.unchecked))
+        return "\n".join(lineas)
+
+    por_indice = {m.member: m.species for m in informe.members}
+
+    def quienes(pareja: PairSynergy) -> str:
+        return f"{por_indice.get(pareja.a, pareja.species_a)} + " + por_indice.get(
+            pareja.b, pareja.species_b
+        )
+
+    if informe.core is not None:
+        a, b = informe.core
+        lineas.append(f"  Núcleo: {por_indice.get(a, a)} + {por_indice.get(b, b)}")
+
+    lineas.append("  Parejas, de mejor a peor parada:")
+    for pareja in informe.pairs[:MAX_PAREJAS]:
+        tapa = pareja.covered
+        detalle = f"    {quienes(pareja)}: se tapan {tapa} debilidad(es)"
+        if pareja.shared:
+            detalle += f", comparten {_tipos_es(pareja.shared)}"
+        if pareja.together is not None:
+            # La tasa viene en 0-1, como todo lo que sale de las tablas de uso.
+            detalle += f", juntos el {pareja.together * 100:.1f}% de las veces"
+        lineas.append(detalle)
+
+    if informe.fragile:
+        lineas.append("  No sacar juntos (comparten debilidad):")
+        for pareja in informe.fragile:
+            aviso = f"    {quienes(pareja)}: {_tipos_es(pareja.shared)}"
+            if pareja.shared_quad:
+                aviso += f"  (x4: {_tipos_es(pareja.shared_quad)})"
+            lineas.append(aviso)
+
+    orden = [por_indice.get(i, str(i)) for i in informe.speed_order]
+    if orden:
+        lineas.append(f"  Velocidad, de más a menos: {' > '.join(orden)}")
+
+    lineas.append(
+        "  (!) Esto sabe de tipos y Velocidad, no de secuencias: no entiende "
+        "proteger para colocar algo, ni sacrificar uno por otro."
+    )
     lineas.extend(_pendientes(informe.unchecked))
     return "\n".join(lineas)
 

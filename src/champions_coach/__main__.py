@@ -90,6 +90,11 @@ def main(argv: list[str] | None = None) -> int:
     web.add_argument("--port", type=int, default=8000)
     web.add_argument("--reload", action="store_true")
 
+    estatico = sub.add_parser(
+        "build-static", help="la versión sin servidor, para subir a un sitio estático"
+    )
+    estatico.add_argument("--destino", type=Path, default=Path("dist"))
+
     calc = sub.add_parser("calc", help="cuánto daño hace un golpe (RF-18)")
     calc.add_argument("atacante", help="especie, o `especie@objeto` (p. ej. garchomp@lifeorb)")
     calc.add_argument("movimiento")
@@ -124,6 +129,8 @@ def main(argv: list[str] | None = None) -> int:
         return _chat(args)
     if args.comando == "web":
         return _web(args)
+    if args.comando == "build-static":
+        return _build_static(args)
     if args.comando == "calc":
         return _calc(args)
     if args.comando == "ask":
@@ -207,6 +214,22 @@ def _calc(args: argparse.Namespace) -> int:
 
 
 # --- web ------------------------------------------------------------------
+
+
+def _build_static(args: argparse.Namespace) -> int:
+    """La versión que corre sin servidor. Ver `web/build.py`."""
+    from champions_coach.web.build import construir
+
+    raiz = Path("config.toml").resolve().parent
+    config = load_config(Path("config.toml"))
+    if not config.sqlite_path.is_file():
+        print(f"error: no hay BD en {config.sqlite_path}", file=sys.stderr)
+        print("Genérala con: python -m champions_coach.ingest.pull", file=sys.stderr)
+        return 2
+    construir(raiz, config, args.destino)
+    return 0
+
+
 
 
 def _web(args: argparse.Namespace) -> int:
