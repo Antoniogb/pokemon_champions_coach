@@ -8,7 +8,10 @@
 
 if ("serviceWorker" in navigator && window.isSecureContext) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch((error) => {
+    // Relativa, no `/sw.js`: en GitHub Pages el sitio cuelga de
+    // `/nombre-del-repo/` y la absoluta apunta a la raiz del dominio, que
+    // es de otro. Asi el scope sale bien en los dos sitios.
+    navigator.serviceWorker.register("sw.js").catch((error) => {
       console.warn("Sin modo offline:", error);
     });
   });

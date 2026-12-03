@@ -27,15 +27,17 @@ const PESADOS = ["app.zip", "champions.sqlite"];
 
 // Lo mínimo para que la app pinte algo estando sin red.
 const ESQUELETO = [
-  "/",
-  "/static/app.css",
-  "/static/app.js",
-  "/static/combo.js",
-  "/static/picker.js",
-  "/static/render.js",
-  "/static/manifest.json",
-  "/static/icon-192.png",
+  "./",
+  "static/app.css",
+  "static/app.js",
+  "static/combo.js",
+  "static/picker.js",
+  "static/render.js",
+  "static/manifest.json",
+  "static/icon-192.png",
 ];
+// Relativas al scope, por lo mismo que en `pwa.js`: en un servidor propio
+// el scope es `/` y salen igual; en Pages, `/nombre-del-repo/`.
 
 self.addEventListener("install", (evento) => {
   // `reload` para saltarse la caché HTTP del navegador al precachear.
@@ -117,7 +119,7 @@ async function redPrimero(peticion) {
     if (guardada) return guardada;
     // Navegar a cualquier ruta sin red debe dar la página, no un error.
     if (peticion.mode === "navigate") {
-      const inicio = await caches.match("/");
+      const inicio = await caches.match(new URL("./", self.registration.scope).href);
       if (inicio) return inicio;
     }
     throw error;
