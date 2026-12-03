@@ -694,3 +694,76 @@ dialog textarea {
 
 #preview .modos { margin: 0.2rem 0 0.6rem; }
 #preview .dano-mandos { margin-bottom: 0.6rem; }
+
+
+/* --- Tacto y pantallas estrechas -----------------------------------------
+   Un móvil no es una ventana pequeña: es una ventana pequeña **sin ratón**.
+   Lo de aquí abajo va por lo segundo tanto como por lo primero. */
+
+/* Esto era el desborde entero. Siete controles en una fila flex que no
+   envolvía: en el móvil el desplegable quedaba en un hilo y tres botones se
+   salían por la derecha, arrastrando a toda la página con ellos. */
+.acciones { flex-wrap: wrap; }
+#equipos { flex: 1 1 11rem; min-width: 0; }
+
+/* La rejilla del team preview no cabe en un móvil y no debe caber: son seis
+   columnas de datos. Scroll lateral, el mismo criterio que la tabla contra
+   el meta, en vez de apilarla y perder la lectura de rejilla. */
+.tabla-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* El detalle del cruce, que antes solo existía como `title`. */
+.detalle-cruce {
+  margin-top: 0.6rem; padding: 0.6rem 0.8rem; min-height: 4.2rem;
+  background: rgba(255,255,255,0.04); border: 1px solid var(--borde);
+  border-radius: 8px; font-size: 0.83rem; white-space: pre-line;
+  color: var(--texto);
+}
+.detalle-cruce.vacio { color: var(--suave); font-style: italic; }
+.celda-cruce.elegida { outline: 2px solid var(--acento); outline-offset: -2px; }
+
+@media (pointer: coarse) {
+  /* 44 px es el mínimo para que un dedo acierte sin pensarlo. */
+  button, .pestana, select, input[type="text"], input[type="number"] { min-height: 44px; }
+  /* La × de quitar es la excepción: va dentro de la tarjeta y crecer la
+     descolocaría. Se le da área pulsable sin cambiarla de sitio. */
+  .hueco .quitar { min-height: 0; padding: 0.45rem 0.6rem; top: 0; right: 0; }
+  /* Sin ratón no hay `title` que valga. El cursor sobra y el cruce se toca. */
+  .celda-cruce { cursor: pointer; }
+}
+
+@media (hover: none) {
+  /* En táctil el `:hover` se queda pegado a lo último que tocaste hasta que
+     tocas otra cosa, así que señala lo que no es. */
+  .hueco:hover { border-color: var(--borde); }
+  .combo-fila:hover { background: none; }
+  .selector tbody tr:hover { background: none; }
+  .tipo.filtrable:hover { opacity: 1; }
+}
+
+@media (max-width: 640px) {
+  /* El selector ocupaba el 96 % de ancho y el 88 % de alto: los bordes
+     muertos no servían para nada y la lista se quedaba sin sitio. En un
+     móvil, a pantalla completa. */
+  .selector {
+    width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh;
+    border: 0; border-radius: 0;
+  }
+  dialog { width: 100%; max-width: 100%; }
+  /* Que el teclado no tape el textarea del paste. */
+  dialog textarea { max-height: 40vh; }
+}
+
+/* Y esto es lo que hacía que nada de lo anterior sirviera del todo. `main`
+   es un grid, y un hijo de grid no baja de lo que mide su contenido salvo
+   que se le diga. Resultado: una tabla ancha estiraba la sección, la sección
+   estiraba la página, y el `overflow-x` de dentro no llegaba a usarse nunca
+   porque ya no había nada que desbordar. */
+main > * { min-width: 0; }
+
+@media (max-width: 640px) {
+  /* La tabla de velocidades no cabe por poco. Mismo apaño que la tabla
+     contra el meta, que ya estaba resuelto así: se desplaza de lado en vez
+     de romper las filas en tres líneas. */
+  .tabla-velocidad { display: block; overflow-x: auto; }
+  .tabla-velocidad thead, .tabla-velocidad tbody { display: table; width: 100%; min-width: 28rem; }
+}

@@ -1891,6 +1891,8 @@ const VEREDICTOS = { gano: "ganas", pierdo: "pierdes", justo: "justo" };
 
 function rejillaPreview(datos) {
   const tabla = el("table", "tabla-preview");
+  const detalle = el("div", "detalle-cruce vacio",
+    "Toca una casilla para ver el cruce entero.");
 
   const cabecera = el("tr");
   cabecera.append(el("th", null, ""));
@@ -1931,8 +1933,27 @@ function rejillaPreview(datos) {
       const td = el("td", "celda-cruce " + (cruce ? VEREDICTOS[cruce.verdict] : ""));
       if (cruce) {
         td.textContent = cruce.outgoing ? `${Math.round(cruce.outgoing.percent)}%` : "—";
-        // El color es el resumen; el detalle entero, al pasar el ratón.
-        td.title = detalleCruce(cruce, mio.name, suyo.name);
+        // El color es el resumen; el detalle entero, aparte. Con ratón, al
+        // pasar por encima. Sin ratón —que es como se usa esto en el iPad—
+        // tocando, porque un `title` en táctil no lo ve nadie.
+        const texto = detalleCruce(cruce, mio.name, suyo.name);
+        td.title = texto;
+        td.tabIndex = 0;
+        const mostrar = () => {
+          for (const otra of tabla.querySelectorAll(".celda-cruce.elegida")) {
+            otra.classList.remove("elegida");
+          }
+          td.classList.add("elegida");
+          detalle.textContent = texto;
+          detalle.classList.remove("vacio");
+        };
+        td.addEventListener("click", mostrar);
+        td.addEventListener("keydown", (evento) => {
+          if (evento.key === "Enter" || evento.key === " ") {
+            evento.preventDefault();
+            mostrar();
+          }
+        });
       }
       tr.append(td);
     }
@@ -1940,7 +1961,14 @@ function rejillaPreview(datos) {
     cuerpo.append(tr);
   }
   tabla.append(cuerpo);
-  return tabla;
+
+  // Seis columnas de datos no caben en un móvil y no tienen por qué: la
+  // tabla se desplaza de lado y el detalle se queda quieto debajo.
+  const caja = el("div");
+  const scroll = el("div", "tabla-scroll");
+  scroll.append(tabla);
+  caja.append(scroll, detalle);
+  return caja;
 }
 
 function detalleCruce(cruce, miNombre, suNombre) {
