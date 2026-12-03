@@ -274,3 +274,47 @@ def test_el_formato_de_uso_sale_del_nombre_de_verdad(datos: DatosShowdown) -> No
 def test_sin_formato_no_hay_id_de_uso(datos: DatosShowdown) -> None:
     with pytest.raises(SourceError, match="no tiene formato VGC"):
         formato_de_uso(datos, "m-z")
+
+
+# --- Lo que el mod no dice no es que no exista -----------------------------
+
+
+def test_si_el_mod_no_trae_learnset_se_usa_el_del_repo(datos: DatosShowdown) -> None:
+    """Los ficheros de un mod son una capa encima del juego base.
+
+    Lo que el mod no menciona lo hereda, y aquí no se descarga el base. Si
+    "el mod no lo dice" se tomara por "no aprende nada", esa especie se
+    queda muda y cualquier set suyo sale ilegal: parece que el prohibido es
+    ella. Le pasaba a Floette-Eterna y a Mega Floette.
+    """
+    resuelta = replace(
+        _resuelta(),
+        all_species={**_resuelta().all_species, "floettemega": {"name": "Mega Floette"}},
+        learnsets={"floettemega": frozenset({"thunderbolt"})},
+    )
+    nueva = aplicar(resuelta, _con_floette(), "m-d", minimo=1)
+
+    assert nueva.learnsets["floettemega"] == frozenset({"thunderbolt"})
+
+
+def test_el_learnset_de_showdown_manda_sobre_el_del_repo(datos: DatosShowdown) -> None:
+    """El respaldo es un respaldo, no un empate: solo entra si no hay nada."""
+    resuelta = replace(_resuelta(), learnsets={"garchomp": frozenset({"thunderbolt"})})
+    nueva = aplicar(resuelta, datos, "m-d", minimo=1)
+
+    assert nueva.learnsets["garchomp"] == frozenset({"earthquake", "protect"})
+
+
+def _con_floette() -> DatosShowdown:
+    """Como `datos`, más una Mega Floette que `learnsets.ts` no menciona."""
+    return DatosShowdown(
+        formats_data=FORMATS_DATA.replace(
+            "};", '\tfloettemega: {\n\t\ttier: "UUBL",\n\t\tdoublesTier: "DOU",\n\t},\n};'
+        ),
+        learnsets=LEARNSETS,
+        pokedex={
+            **POKEDEX,
+            "floettemega": {"baseSpecies": "Floette", "requiredItem": "Floettite"},
+        },
+        formats=FORMATS,
+    )

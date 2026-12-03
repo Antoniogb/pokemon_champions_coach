@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
+from champions_coach.ids import to_id
 from champions_coach.models import Move, Species
 
 
@@ -36,6 +37,13 @@ class MemoryDex:
 
     def knows_species(self, species_id: str) -> bool:
         return species_id in self._species
+
+    def resolve_species(self, name: str) -> str | None:
+        identificador = to_id(name)
+        if identificador in self._species:
+            return identificador
+        por_nombre = {to_id(s.name): s.id for s in self._species.values()}
+        return por_nombre.get(identificador)
 
     def learns(self, species_id: str, move_id: str) -> bool | None:
         learnset = self._learnsets.get(species_id)

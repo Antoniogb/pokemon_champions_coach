@@ -329,6 +329,17 @@ def aplicar(
     especies = {i: dict(resuelta.all_species[i]) for i in sorted(conocidas)}
     aprendidos = learnsets(datos, conocidas)
 
+    # Los ficheros de un mod de Showdown son una capa encima de los datos
+    # normales: lo que el mod no menciona lo hereda del juego base, que aquí
+    # no se descarga. Así que "el mod no dice qué aprende" no es "no aprende
+    # nada", y tomárselo por tal deja a esa especie con cero movimientos y
+    # cualquier set suyo en ilegal. Le pasaba a Floette-Eterna y a Mega
+    # Floette, que el mod no toca. Para esas, el learnset del repo de datos.
+    for ident in conocidas - frozenset(aprendidos):
+        del_repo = resuelta.learnsets.get(ident)
+        if del_repo:
+            aprendidos[ident] = del_repo
+
     movimientos = dict(resuelta.moves)
     for movimientos_de_uno in aprendidos.values():
         for movimiento in movimientos_de_uno:

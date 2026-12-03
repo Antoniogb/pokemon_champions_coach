@@ -278,7 +278,7 @@ def _chat(args: argparse.Namespace) -> int:
         return 2
 
     try:
-        resultado = parse_team(_leer_paste(args.fichero), regulation=regulacion.id)
+        resultado = parse_team(_leer_paste(args.fichero), regulation=regulacion.id, dex=dex)
     except PasteError as exc:
         print(f"\nNo he podido leer el equipo:\n{exc}", file=sys.stderr)
         dex.close()
@@ -356,7 +356,7 @@ def _analyze(args: argparse.Namespace) -> int:
 
     stats = MetaStats(config.sqlite_path)
     try:
-        resultado = parse_team(_leer_paste(args.fichero), regulation=regulacion.id)
+        resultado = parse_team(_leer_paste(args.fichero), regulation=regulacion.id, dex=dex)
     except PasteError as exc:
         print(f"\nNo he podido leer el equipo:\n{exc}", file=sys.stderr)
         stats.close()

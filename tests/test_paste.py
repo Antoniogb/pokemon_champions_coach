@@ -6,6 +6,8 @@ from typing import Literal
 
 import pytest
 
+from champions_coach.memdex import MemoryDex
+from champions_coach.models import PokemonSet, Species, StatTable
 from champions_coach.paste import (
     ExportNames,
     PasteError,
@@ -389,3 +391,51 @@ def test_la_ida_y_vuelta_aguanta_con_nombres() -> None:
     original = parse_team(COMPLETO, regulation=REG).team
     vuelta = parse_team(export_team(original, names=nombres), regulation=REG).team
     assert vuelta == original
+
+
+# --- Las Megas, que no vuelven de su propio nombre -------------------------
+
+FLOETTE = Species(
+    id="floettemega",
+    name="Mega Floette",
+    types=("fairy",),
+    base_stats=StatTable(hp=74, atk=65, def_=98, spa=130, spd=128, spe=75),
+    abilities=("flowerveil",),
+)
+
+
+def test_una_mega_vuelve_de_su_nombre_para_mostrar() -> None:
+    """`Mega Floette` da `megafloette`, y la BD la guarda como `floettemega`.
+
+    Le pasa a las 96 Megas. Sin el dex delante, un paste escrito por la
+    propia app no se podía volver a leer: salían todas como si no
+    estuvieran en el roster, que es justo lo contrario de lo que pasaba.
+    """
+    dex = MemoryDex(species=[FLOETTE])
+    equipo = parse_team("Mega Floette @ Floettite", regulation=REG, dex=dex).team
+
+    assert equipo.members[0].species == "floettemega"
+
+
+def test_el_nombre_de_showdown_tambien_vale() -> None:
+    """Un paste de verdad escribe `Floette-Mega`, y ese ya era el id."""
+    dex = MemoryDex(species=[FLOETTE])
+    equipo = parse_team("Floette-Mega @ Floettite", regulation=REG, dex=dex).team
+
+    assert equipo.members[0].species == "floettemega"
+
+
+def test_lo_que_el_dex_no_conoce_se_queda_como_estaba() -> None:
+    """Que lo cuente la legalidad, que es quien sabe decirlo bien."""
+    equipo = parse_team("Noexiste @ Leftovers", regulation=REG, dex=MemoryDex()).team
+
+    assert equipo.members[0].species == "noexiste"
+
+
+def test_la_ida_y_vuelta_de_una_mega() -> None:
+    """Exportar y volver a importar es lo que hacen `Copiar` e `Importar`."""
+    dex = MemoryDex(species=[FLOETTE])
+    nombres = ExportNames(species={"floettemega": "Mega Floette"})
+    fuera = export_set(PokemonSet(species="floettemega"), names=nombres)
+
+    assert parse_team(fuera, regulation=REG, dex=dex).team.members[0].species == "floettemega"

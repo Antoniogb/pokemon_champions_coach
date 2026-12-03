@@ -34,6 +34,16 @@ class Dex(Protocol):
         """¿Tengo datos de esta especie? Distingue "no existe" de "no la tengo"."""
         ...
 
+    def resolve_species(self, name: str) -> str | None:
+        """El identificador de una especie a partir de un nombre escrito.
+
+        Hace falta porque **el nombre para mostrar no siempre vuelve a su
+        propio identificador**: `Mega Floette` se guarda como
+        `floettemega`, y eso le pasa a todas las Megas. Devuelve `None` si
+        no hay nada que se le parezca.
+        """
+        ...
+
     def learns(self, species_id: str, move_id: str) -> bool | None:
         """¿Aprende esa especie ese movimiento? `None` si no hay learnset."""
         ...

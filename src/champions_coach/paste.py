@@ -30,6 +30,7 @@ from typing import Final, Literal
 
 from pydantic import ValidationError
 
+from champions_coach.dex import Dex
 from champions_coach.ids import to_id
 from champions_coach.models import TEAM_SIZE_MAX, PokemonSet, StatTable, Team
 from champions_coach.natures import NATURES, Stat
@@ -305,11 +306,19 @@ def _parse_block(lineas: list[tuple[int, str]]) -> tuple[PokemonSet, list[str]]:
     return conjunto, avisos
 
 
-def parse_team(text: str, *, regulation: str) -> ParseResult:
+def parse_team(text: str, *, regulation: str, dex: Dex | None = None) -> ParseResult:
     """Convierte un paste de Showdown en un `Team`. RF-01.
 
     No comprueba legalidad: de eso va RF-04. Aquí solo se mira que el texto
     tenga sentido como paste.
+
+    Con un `dex` delante, el nombre de la especie se resuelve contra él. Sin
+    eso, el nombre se normaliza a secas, y **el nombre para mostrar no
+    siempre vuelve a su propio identificador**: `Mega Floette` da
+    `megafloette` y la BD lo guarda como `floettemega`. Le pasa a las 96
+    Megas, así que un paste escrito por la propia app —`export_set` usa el
+    nombre para mostrar— no se podía volver a leer. Salían todas como si no
+    estuvieran en el roster.
 
     >>> resultado = parse_team("Garchomp @ Life Orb\\nAdamant Nature", regulation="M-C")
     >>> resultado.team.members[0].species, resultado.team.members[0].item
@@ -339,6 +348,10 @@ def parse_team(text: str, *, regulation: str) -> ParseResult:
     avisos: list[str] = []
     for bloque in bloques:
         conjunto, avisos_bloque = _parse_block(bloque)
+        if dex is not None:
+            conjunto = conjunto.model_copy(
+                update={"species": dex.resolve_species(conjunto.species) or conjunto.species}
+            )
         miembros.append(conjunto)
         avisos.extend(avisos_bloque)
 

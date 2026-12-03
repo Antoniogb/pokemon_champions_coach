@@ -196,6 +196,14 @@ def _con_showdown(
     )
     if antes - ahora:
         resumen.append(f"  salen: {', '.join(sorted(antes - ahora))}")
+    # Una especie legal sin movimientos no se ve como un fallo: se ve como
+    # un Pokémon al que todo lo que le pongas sale ilegal, que es peor,
+    # porque parece que el prohibido es él. Así que se dice en voz alta.
+    mudas = sorted(i for i in nueva.species if not nueva.learnsets.get(i))
+    if mudas:
+        resumen.append(
+            f"  AVISO: sin learnset, todos sus sets saldrán ilegales: {', '.join(mudas)}"
+        )
     return nueva
 
 

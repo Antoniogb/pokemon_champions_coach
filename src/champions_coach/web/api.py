@@ -725,7 +725,7 @@ def get_app(config: Config | None = None) -> FastAPI:
 
     @app.post("/api/analyze")
     async def analyze(entrada: PasteIn) -> Analysis:
-        equipo, avisos = _parse(entrada.paste, regulacion)
+        equipo, avisos = _parse(entrada.paste, regulacion, dex)
         return _analisis(equipo, avisos, entrada.top)
 
     @app.get("/api/dex")
@@ -1323,7 +1323,7 @@ def get_app(config: Config | None = None) -> FastAPI:
 
     @app.post("/api/check-change")
     async def probar_cambio(entrada: ChangeIn) -> ChangeReport:
-        equipo, _ = _parse(entrada.paste, regulacion)
+        equipo, _ = _parse(entrada.paste, regulacion, dex)
         try:
             return check_change(
                 equipo,
@@ -1381,10 +1381,10 @@ def get_app(config: Config | None = None) -> FastAPI:
     return app
 
 
-def _parse(paste: str, regulacion: Regulation) -> tuple[Team, tuple[str, ...]]:
+def _parse(paste: str, regulacion: Regulation, dex: SqliteDex) -> tuple[Team, tuple[str, ...]]:
     """Un paste que no se entiende es un 422 con la línea, no un 500."""
     try:
-        resultado = parse_team(paste, regulation=regulacion.id)
+        resultado = parse_team(paste, regulation=regulacion.id, dex=dex)
     except PasteError as exc:
         detalle: dict[str, Any] = {"mensaje": exc.message, "linea": exc.line_number}
         raise HTTPException(status_code=422, detail=detalle) from exc
