@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +66,17 @@ def test_health(cliente: TestClient) -> None:
     assert datos["regulation"] == "M-C"
     assert datos["species"] > 300
     assert datos["has_usage"]
+
+
+def test_health_dice_hasta_cuando_vale_la_regulacion(cliente: TestClient) -> None:
+    """Quien decide si ha caducado es el servidor, no la página.
+
+    La página solo pinta el aviso. Si la comparación de fechas viviera
+    también en JavaScript habría dos y acabarían discrepando.
+    """
+    datos = cliente.get("/api/health").json()
+    assert datos["valid_until"] == "2026-12-02"
+    assert datos["expired"] is (date.today() > date(2026, 12, 2))
 
 
 def test_la_pagina_se_sirve(cliente: TestClient) -> None:

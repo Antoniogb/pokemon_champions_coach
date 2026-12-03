@@ -629,6 +629,12 @@ function avisaDeServidorViejo(faltan) {
   document.querySelector("main").prepend(aviso);
 }
 
+function enEspanol(iso) {
+  if (!iso) return "?";
+  const [ano, mes, dia] = String(iso).split("-");
+  return `${dia}/${mes}/${ano}`;
+}
+
 async function arrancar() {
   const r = await fetch("/api/dex");
   estado.dex = await r.json();
@@ -648,8 +654,16 @@ async function arrancar() {
   const uso = salud.has_usage
     ? `${salud.usage.month} · ${Number(salud.usage.battles).toLocaleString("es")} combates`
     : "sin estadísticas de uso";
-  $("#estado").textContent =
+  const linea = $("#estado");
+  linea.textContent =
     `Regulación ${salud.regulation} · ${salud.species} especies · ${uso}`;
+  // Caducada no es un error: los datos siguen siendo los de esa regulación
+  // y los cálculos valen. Lo que ya no vale es la legalidad, así que se
+  // dice y se deja que decida quien mira.
+  linea.classList.toggle("caducada", Boolean(salud.expired));
+  if (salud.expired) {
+    linea.textContent += ` · ⚠ caducó el ${enEspanol(salud.valid_until)}`;
+  }
 
   pintaGuardados();
   estado.equipo = recuperaEquipo();

@@ -156,6 +156,29 @@ código de la página, y los sprites, que no cambian, sí se guardan.
 
 Los iconos salen de `static/icon.svg`.
 
+#### Actualizar los datos
+
+Los datos del sitio publicado son los que tenía el repo de datos el día del
+despliegue. El workflow vuelve a hacer `pull` cada lunes, así que las
+estadísticas de uso y los deltas nuevos entran solos; también se puede
+lanzar a mano desde el móvil, en Actions → *Publicar en Pages* → *Run
+workflow*.
+
+El botón **Actualizar datos** de la cabecera hace lo otro: tira lo que el
+service worker tiene guardado —el esqueleto y los 8,6 MB de código y BD— y
+recarga. No vuelve a bajar Python, que son 20 MB y no cambian al desplegar.
+No lanza el despliegue: eso pediría un token, y en un sitio público el token
+sería público.
+
+La cabecera avisa cuando la regulación de `config.toml` ya no está vigente
+(`valid_until`). Quien lo decide es `/api/health`, no la página: la
+comparación de fechas vive solo en `regulation.expired_on`.
+
+Una regulación nueva no es una actualización de datos: hay que copiar
+`regulations/M-C.toml` con el id nuevo y cambiar `regulation` en
+`config.toml`. Y el delta tiene que existir antes en
+`vbbjandrade/pokemon-champions-data`, que es de donde sale el roster.
+
 ### Con servidor, en el PC
 
 ```bash

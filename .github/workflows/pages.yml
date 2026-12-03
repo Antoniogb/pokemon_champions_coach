@@ -11,6 +11,15 @@ name: Publicar en Pages
 on:
   push:
     branches: [main]
+  # Lunes a las 6:00 UTC. El codigo no cambia solo, pero los datos si: las
+  # estadisticas de uso salen cada mes y el repo de datos publica deltas
+  # cuando hay regulacion nueva. Sin esto habria que acordarse de empujar
+  # algo para que el movil viera datos nuevos.
+  schedule:
+    - cron: "0 6 * * 1"
+  # Para lanzarlo a mano desde el movil: Actions -> Publicar en Pages ->
+  # Run workflow. Es lo mas cerca de un "boton de actualizar" que puede
+  # haber sin meter un token en un sitio publico.
   workflow_dispatch:
 
 permissions:

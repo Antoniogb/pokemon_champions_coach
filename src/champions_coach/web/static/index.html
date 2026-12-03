@@ -20,6 +20,11 @@
 <header>
   <h1>Champions Coach</h1>
   <p id="estado" class="estado">cargando…</p>
+  <!-- Lo ensena `pwa.js` solo si hay service worker: sin el, no hay nada
+       guardado que tirar y el boton no haria nada. -->
+  <button type="button" id="actualizar" class="actualizar secundario" hidden>
+    Actualizar datos
+  </button>
 </header>
 
 <main>

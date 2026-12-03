@@ -15,6 +15,11 @@ const VERSION = "v1";
 const CACHE_APP = `app-${VERSION}`;
 const CACHE_SPRITES = `sprites-${VERSION}`;
 const CACHE_PESADO = `pesado-${VERSION}`;
+// Python y sus librerias NO llevan version del despliegue a proposito: son
+// 20 MB y no cambian al desplegar, solo al cambiar la version fijada en
+// `estatico.js`. Como la URL ya lleva esa version, una actualizacion
+// simplemente guarda entradas nuevas en vez de volver a bajarlo todo.
+const CACHE_PYODIDE = "pyodide";
 const SPRITES_HOST = "play.pokemonshowdown.com";
 const PYODIDE_HOST = "cdn.jsdelivr.net";
 
@@ -57,7 +62,7 @@ self.addEventListener("install", (evento) => {
 });
 
 self.addEventListener("activate", (evento) => {
-  const vigentes = [CACHE_APP, CACHE_SPRITES, CACHE_PESADO];
+  const vigentes = [CACHE_APP, CACHE_SPRITES, CACHE_PESADO, CACHE_PYODIDE];
   evento.waitUntil(
     caches
       .keys()
@@ -87,7 +92,7 @@ self.addEventListener("fetch", (evento) => {
   // la versión fijada en `estatico.js`. Bajarlos en cada apertura sería
   // absurdo, y sin ellos guardados no hay modo sin conexión que valga.
   if (SIN_SERVIDOR && url.hostname === PYODIDE_HOST) {
-    evento.respondWith(primeroDeCache(peticion, CACHE_PESADO));
+    evento.respondWith(primeroDeCache(peticion, CACHE_PYODIDE));
     return;
   }
 
@@ -97,7 +102,11 @@ self.addEventListener("fetch", (evento) => {
   // `VERSION` y esta caché se tira entera. Así que aquí no hace falta ir a
   // la red a preguntar por 8,6 MB cada vez que se abre la app.
   if (SIN_SERVIDOR && PESADOS.some((n) => url.pathname.endsWith("/" + n))) {
-    evento.respondWith(primeroDeCache(peticion, CACHE_PESADO));
+    // `recargar`: cuando no esta guardado hay que bajarlo de verdad, sin la
+    // cache HTTP del navegador de por medio. Pages sirve con `max-age=600`,
+    // asi que sin esto el boton de "Actualizar datos" podria traerse la BD
+    // de hace diez minutos, que es justo la que acabas de tirar.
+    evento.respondWith(primeroDeCache(peticion, CACHE_PESADO, true));
     return;
   }
 
@@ -126,10 +135,12 @@ async function redPrimero(peticion) {
   }
 }
 
-async function primeroDeCache(peticion, nombre) {
+async function primeroDeCache(peticion, nombre, recargar = false) {
   const guardado = await caches.match(peticion);
   if (guardado) return guardado;
-  const respuesta = await fetch(peticion);
+  const respuesta = await fetch(
+    recargar ? new Request(peticion, { cache: "reload" }) : peticion,
+  );
   // Las de fuera son opacas (otro origen sin CORS); se guardan igual.
   if (respuesta) {
     const copia = respuesta.clone();

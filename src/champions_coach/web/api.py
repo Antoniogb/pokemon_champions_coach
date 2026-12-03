@@ -578,6 +578,13 @@ class Health(BaseModel):
     species: int
     has_usage: bool
     usage: dict[str, str]
+    valid_until: date | None = None
+    expired: bool = False
+    """Si la regulacion ya no esta vigente hoy.
+
+    Lo decide el servidor, no la pagina: `expired_on` es el unico sitio
+    donde vive esa comparacion (RF-08) y asi no hay dos.
+    """
 
 
 def _config() -> Config:
@@ -632,6 +639,8 @@ def get_app(config: Config | None = None) -> FastAPI:
             species=dex.count("species"),
             has_usage=stats.available,
             usage=stats.info(),
+            valid_until=regulacion.valid_until,
+            expired=regulacion.expired_on(date.today()),
         )
 
     def _rivales(
