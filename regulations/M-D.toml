@@ -14,14 +14,20 @@
 # 01:59 UTC, alguna dice el 6. Se usa la primera, y con el mismo criterio
 # que M-C: `valid_until` es el último día en que la regulación está en pie.
 #
-# ⚠ ANTES de apuntar `config.toml` aquí: el roster sale del delta de
-# `vbbjandrade/pokemon-champions-data`, y a 03-12-2026 ese repo solo publica
-# `m-a`, `m-b` y `m-c`. Con `regulation = "M-D"`, `pull` busca
-# `data/regulations/m-d/delta.json`, no lo encuentra, falla, y el workflow
-# de Pages deja de desplegar. Cambiarlo el día que lo publiquen.
+# El roster sale del delta de `vbbjandrade/pokemon-champions-data`, y a
+# 03-12-2026 ese repo solo publica `m-a`, `m-b` y `m-c`. Por eso está
+# `previous`: hasta que publiquen `m-d`, la BD se construye con el roster de
+# M-C y la cabecera de la app lo dice. No hace falta vigilarlo.
 
 id = "M-D"
 name = "Regulación M-D"
+
+# De quién cuelga. Mientras el repo de datos no publique el delta de `m-d`,
+# el `pull` construye con el roster de M-C y lo dice, en vez de fallar y
+# dejar el sitio sin desplegar. El día que lo publiquen, el rebuild de los
+# lunes lo coge solo y no hay que tocar nada.
+previous = "M-C"
+
 valid_until = 2027-03-03
 level = 50
 

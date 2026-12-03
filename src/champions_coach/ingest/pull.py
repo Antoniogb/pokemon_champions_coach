@@ -27,7 +27,11 @@ from typing import Any
 from champions_coach.config import Config, ConfigError, load_config
 from champions_coach.ingest.build import BuildError, build_database
 from champions_coach.ingest.checks import DEFAULT_THRESHOLDS, Thresholds, run_checks
-from champions_coach.ingest.resolve import ResolveError, resolve_regulation
+from champions_coach.ingest.resolve import (
+    ResolvedRegulation,
+    ResolveError,
+    resolve_regulation,
+)
 from champions_coach.ingest.sources import (
     MECHANICS_FILES,
     HttpSource,
@@ -41,6 +45,7 @@ from champions_coach.ingest.usage import (
     UsageSnapshot,
     fetch_latest,
 )
+from champions_coach.regulation import RegulationFileError, load_regulation
 
 SNAPSHOTS_DIRNAME = "snapshots"
 
@@ -62,6 +67,65 @@ def snapshot_path(directory: Path, regulation_id: str, today: datetime | None = 
     raise PullError(f"demasiados snapshots de {regulation_id} con fecha {fecha}")
 
 
+def _anterior(regulaciones: Path, regulacion_id: str) -> str | None:
+    """De qué regulación cuelga esta, según su fichero TOML.
+
+    Busca sin mirar mayúsculas, y no por gusto: aquí los ids llegan en
+    minúscula porque así son las rutas del repo de datos (`m-d`), y los
+    ficheros se llaman `M-D.toml`. En Windows es lo mismo y no se nota; en
+    el Linux del workflow no lo es, y el fallo sería exactamente el que este
+    respaldo viene a evitar —el pull cayéndose y el sitio sin desplegar—
+    pero solo en producción y sin que ningún test local lo viera.
+    """
+    buscado = regulacion_id.lower()
+    for fichero in sorted(regulaciones.glob("*.toml")):
+        if fichero.stem.lower() == buscado:
+            try:
+                return load_regulation(fichero).previous
+            except RegulationFileError:
+                return None
+    return None
+
+
+def _resolver(
+    source: Source, regulaciones: Path, regulacion_id: str, resumen: list[str]
+) -> ResolvedRegulation:
+    """Resuelve la regulación pedida; si su delta aún no existe, la anterior.
+
+    El caso es real y se repite cada pocos meses: la regulación nueva entra
+    en vigor en el juego antes de que el repo de datos publique su delta.
+    Durante esos días hay tres cosas que se pueden hacer y solo una es
+    buena. Fallar deja el sitio sin desplegar, y encima en silencio: lo que
+    hay publicado se queda como está. Fingir que el roster es el nuevo sería
+    mentir sobre qué Pokémon se pueden usar. Lo que se hace es construir con
+    el roster más nuevo que sí exista **y dejar constancia**: la BD guarda en
+    su tabla `meta` con qué regulación se construyó de verdad, y
+    `/api/health` la compara con la de `config.toml` para que la app lo diga.
+
+    `ResolveError` no entra aquí a propósito: eso no es un delta que todavía
+    no está, es un delta roto, y eso sí hay que mirarlo.
+    """
+    visitados: set[str] = set()
+    actual: str | None = regulacion_id
+    fallo: SourceError | None = None
+    while actual is not None and actual not in visitados:
+        visitados.add(actual)
+        try:
+            return resolve_regulation(source, actual)
+        except SourceError as exc:
+            fallo = exc
+            anterior = _anterior(regulaciones, actual)
+            if anterior is None:
+                break
+            resumen.append(
+                f"AVISO: {actual} no está publicada todavía en el repo de datos; "
+                f"construyo con el roster de {anterior}"
+            )
+            actual = anterior.lower()
+    assert fallo is not None
+    raise fallo
+
+
 def pull(
     config: Config,
     source: Source,
@@ -76,7 +140,7 @@ def pull(
     resumen: list[str] = []
 
     try:
-        resuelta = resolve_regulation(source, regulacion)
+        resuelta = _resolver(source, config.regulations_path, regulacion, resumen)
         extras: dict[str, Any] = {
             nombre: source.fetch(ruta) for nombre, ruta in MECHANICS_FILES.items()
         }

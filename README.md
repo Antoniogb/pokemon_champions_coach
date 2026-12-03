@@ -175,16 +175,18 @@ La cabecera avisa cuando la regulación de `config.toml` ya no está vigente
 comparación de fechas vive solo en `regulation.expired_on`.
 
 Una regulación nueva no es una actualización de datos: hay que copiar
-`regulations/M-C.toml` con el id nuevo y cambiar `regulation` en
-`config.toml`. Y el delta tiene que existir antes en
-`vbbjandrade/pokemon-champions-data`, que es de donde sale el roster.
+`regulations/M-C.toml` con el id nuevo, ponerle `previous` y cambiar
+`regulation` en `config.toml`. Tres líneas, ningún código (RNF-05).
 
-`regulations/M-D.toml` ya está escrito —vigente del 02-12-2026 al
-03-03-2027, mismos límites y cláusulas que M-C—, pero `config.toml` sigue
-apuntando a M-C **a propósito**: ese repo todavía no publica el delta de
-`m-d`, así que cambiarlo ahora haría fallar el `pull` del workflow y el
-sitio dejaría de desplegarse. Es un cambio de una línea el día que lo
-publiquen.
+Lo que resuelve `previous` es el desfase: una regulación entra en vigor en
+el juego antes de que `vbbjandrade/pokemon-champions-data` publique su
+delta, y de ahí sale el roster. Durante esos días `pull` construye con el
+roster de la anterior en vez de fallar —fallar dejaría el sitio sin
+desplegar, y en silencio— y lo deja escrito en la tabla `meta` de la BD.
+`/api/health` lo compara con la regulación de `config.toml` y la cabecera
+lo dice: *"Regulación M-D · roster todavía de M-C"*. El día que publiquen
+el delta, el rebuild de los lunes lo coge solo y la coletilla desaparece
+sin que haya que tocar nada.
 
 ### Con servidor, en el PC
 

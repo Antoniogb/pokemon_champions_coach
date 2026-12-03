@@ -63,7 +63,7 @@ def cliente() -> Iterator[TestClient]:
 
 def test_health(cliente: TestClient) -> None:
     datos = cliente.get("/api/health").json()
-    assert datos["regulation"] == "M-C"
+    assert datos["regulation"] == load_config(RAIZ / "config.toml").regulation
     assert datos["species"] > 300
     assert datos["has_usage"]
 
@@ -74,9 +74,24 @@ def test_health_dice_hasta_cuando_vale_la_regulacion(cliente: TestClient) -> Non
     La página solo pinta el aviso. Si la comparación de fechas viviera
     también en JavaScript habría dos y acabarían discrepando.
     """
+    regulacion = load_config(RAIZ / "config.toml").active_regulation()
+    assert regulacion.valid_until is not None, "la regulación activa no tiene fecha"
+
     datos = cliente.get("/api/health").json()
-    assert datos["valid_until"] == "2026-12-02"
-    assert datos["expired"] is (date.today() > date(2026, 12, 2))
+    assert datos["valid_until"] == regulacion.valid_until.isoformat()
+    assert datos["expired"] is (date.today() > regulacion.valid_until)
+
+
+def test_health_dice_con_que_roster_se_construyo(cliente: TestClient) -> None:
+    """Las reglas pueden ir por delante del roster, y hay que poder verlo.
+
+    Pasa los días que van desde que sale una regulación hasta que el repo
+    de datos publica su delta: `pull` construye con el anterior (y lo
+    avisa) en vez de fallar. Si la app no dijera cuál usó, estaría
+    enseñando un roster viejo bajo un nombre nuevo sin que se note.
+    """
+    datos = cliente.get("/api/health").json()
+    assert datos["roster_regulation"], "la BD no dice con qué se construyó"
 
 
 def test_la_pagina_se_sirve(cliente: TestClient) -> None:
@@ -95,7 +110,7 @@ def test_analyze_devuelve_los_cuatro_informes(cliente: TestClient) -> None:
     for clave in ("team", "legality", "types", "roles", "meta", "candidates"):
         assert clave in datos, clave
     assert len(datos["team"]["members"]) == 2
-    assert datos["regulation"] == "M-C"
+    assert datos["regulation"] == load_config(RAIZ / "config.toml").regulation
 
 
 def test_los_avisos_del_parser_llegan_a_la_web(cliente: TestClient) -> None:

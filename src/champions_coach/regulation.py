@@ -88,6 +88,16 @@ class Regulation(BaseModel):
 
     id: str
     name: str
+
+    previous: str | None = None
+    """La regulación de la que cuelga esta, si cuelga de alguna.
+
+    No se usa para jugar: se usa para la ingesta. Una regulación nueva entra
+    en vigor en el juego **antes** de que el repo de datos publique su delta,
+    y durante esos días el `pull` necesita saber con qué roster construir
+    mientras tanto. Sin esto fallaría, y el sitio se quedaría sin desplegar.
+    """
+
     valid_until: date | None = None
     level: int = Field(default=50, ge=1, le=100)
     limits: Limits = Limits()

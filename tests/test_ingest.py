@@ -383,3 +383,62 @@ def test_nombre_del_snapshot_no_pisa(tmp_path: Path) -> None:
     segundo = snapshot_path(carpeta, "m-c")
     assert primero != segundo
     assert segundo.name.endswith("-2.sqlite")
+
+
+# --- Regulación nueva sin delta publicado ---------------------------------
+
+
+def _regulacion_toml(directorio: Path, nombre: str, identificador: str, previa: str) -> None:
+    """Un fichero de regulación mínimo, con `previous`."""
+    directorio.mkdir(parents=True, exist_ok=True)
+    (directorio / f"{nombre}.toml").write_text(
+        f'id = "{identificador}"\nname = "Reg {identificador}"\nprevious = "{previa}"\n',
+        encoding="utf-8",
+    )
+
+
+def test_el_pull_tira_de_la_anterior_si_la_nueva_no_esta_publicada(tmp_path: Path) -> None:
+    """Una regulación entra en vigor antes de que publiquen su delta.
+
+    Caerse ahí sería lo peor de los dos mundos: el sitio se queda sin
+    desplegar y, como lo publicado sigue en pie, no se nota.
+    """
+    fuente = LocalSource(repo_estandar(tmp_path / "repo"))  # solo trae r1 y r2
+    _regulacion_toml(tmp_path / "regulations", "r3", "r3", "r2")
+    config = Config(regulation="r3", regulations_dir="regulations", root=tmp_path)
+
+    snapshot, resumen = pull(config, fuente, thresholds=FLOJOS)
+
+    assert any("r3" in linea and "r2" in linea for linea in resumen), resumen
+    assert snapshot.is_file()
+    with sqlite3.connect(snapshot) as conexion:
+        meta = dict(conexion.execute("SELECT key, value FROM meta"))
+    assert meta["regulation"] == "r2", "la BD tiene que decir con qué se construyó"
+
+
+def test_el_respaldo_encuentra_el_toml_aunque_cambien_las_mayusculas(tmp_path: Path) -> None:
+    """`pull` baja el id a minúsculas; los ficheros se llaman `M-D.toml`.
+
+    En Windows da igual. En el Linux del workflow no, y sin esto el respaldo
+    no se activaría justo donde hace falta.
+    """
+    fuente = LocalSource(repo_estandar(tmp_path / "repo"))
+    _regulacion_toml(tmp_path / "regulations", "R3", "R3", "R2")
+    config = Config(regulation="R3", regulations_dir="regulations", root=tmp_path)
+
+    _, resumen = pull(config, fuente, thresholds=FLOJOS)
+
+    assert any("r2" in linea.lower() for linea in resumen), resumen
+
+
+def test_si_no_hay_de_donde_tirar_el_pull_falla(tmp_path: Path) -> None:
+    """Sin `previous` no hay respaldo posible, y eso sí es un error."""
+    fuente = LocalSource(repo_estandar(tmp_path / "repo"))
+    (tmp_path / "regulations").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "regulations" / "r9.toml").write_text(
+        'id = "r9"\nname = "Reg r9"\n', encoding="utf-8"
+    )
+    config = Config(regulation="r9", regulations_dir="regulations", root=tmp_path)
+
+    with pytest.raises(PullError):
+        pull(config, fuente, thresholds=FLOJOS)

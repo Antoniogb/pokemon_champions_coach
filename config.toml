@@ -2,7 +2,7 @@
 # Para cambiar de regulación basta con tocar `regulation` y tener el fichero
 # correspondiente en `regulations/` (RNF-05).
 
-regulation = "M-C"
+regulation = "M-D"
 regulations_dir = "regulations"
 
 [data]

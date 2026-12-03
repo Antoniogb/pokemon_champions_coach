@@ -660,6 +660,12 @@ async function arrancar() {
   // Caducada no es un error: los datos siguen siendo los de esa regulación
   // y los cálculos valen. Lo que ya no vale es la legalidad, así que se
   // dice y se deja que decida quien mira.
+  // El roster puede ir por detrás de las reglas: pasa los días que van
+  // desde que sale una regulación hasta que publican su delta.
+  const roster = String(salud.roster_regulation || "");
+  if (roster && roster.toLowerCase() !== String(salud.regulation).toLowerCase()) {
+    linea.textContent += ` · roster todavía de ${roster.toUpperCase()}`;
+  }
   linea.classList.toggle("caducada", Boolean(salud.expired));
   if (salud.expired) {
     linea.textContent += ` · ⚠ caducó el ${enEspanol(salud.valid_until)}`;

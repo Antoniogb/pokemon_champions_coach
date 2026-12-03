@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from champions_coach.advisor import (
+    ANTI_SYNERGY_MAX,
     NICHE_MIN,
     Popularity,
     find_candidates,
@@ -245,11 +246,25 @@ def test_encuentra_el_nucleo_de_lluvia(datos: tuple[SqliteDex, MetaStats]) -> No
 
 
 def test_detecta_anti_sinergias(datos: tuple[SqliteDex, MetaStats]) -> None:
-    """Dos del top 3 que aparecen juntos MENOS de lo esperable."""
+    """Encuentra parejas del top que salen juntas MENOS de lo esperable.
+
+    Esto nombraba a Sneasler, que competía con Rillaboom por el mismo hueco.
+    Dejó de cumplirse el día que la ingesta trajo las estadísticas de un mes
+    nuevo, sin que cambiara una línea de código: lo que afirmaba no era cómo
+    funciona `anti_synergies`, era cómo estaba el meta en octubre. Un test
+    así solo avisa de que ha pasado un mes.
+
+    Lo que se comprueba ahora es el mecanismo, que es lo que no depende del
+    mes: que las encuentra y que todas están de verdad por debajo del
+    umbral.
+    """
     dex, stats = datos
     lista = get_teammate_affinity(dex, stats, ("Rillaboom",), limit=80)
-    contrarios = {t.species_id for t in lista.anti_synergies()}
-    assert "sneasler" in contrarios, "compiten por el mismo hueco"
+    contrarios = lista.anti_synergies()
+    assert contrarios, "con 80 candidatos tiene que salir alguna"
+    for companero in contrarios:
+        assert companero.affinity is not None
+        assert companero.affinity <= ANTI_SYNERGY_MAX, companero.species_id
 
 
 def test_el_nucleo_no_sale_entre_los_companeros(

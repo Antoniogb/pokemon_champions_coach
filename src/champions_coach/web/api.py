@@ -579,6 +579,16 @@ class Health(BaseModel):
     has_usage: bool
     usage: dict[str, str]
     valid_until: date | None = None
+
+    roster_regulation: str = ""
+    """Con qué regulación se construyó de verdad la BD.
+
+    Normalmente es la misma que `regulation`. Cuando no lo es, es que la
+    regulación de `config.toml` todavía no tiene delta publicado y el `pull`
+    tiró del anterior (ver `ingest/pull.py`). La página lo enseña: las reglas
+    son las nuevas, pero el roster todavía no.
+    """
+
     expired: bool = False
     """Si la regulacion ya no esta vigente hoy.
 
@@ -640,6 +650,7 @@ def get_app(config: Config | None = None) -> FastAPI:
             has_usage=stats.available,
             usage=stats.info(),
             valid_until=regulacion.valid_until,
+            roster_regulation=dex.meta().get("regulation", ""),
             expired=regulacion.expired_on(date.today()),
         )
 

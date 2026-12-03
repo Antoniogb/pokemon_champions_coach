@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from champions_coach.config import load_config
 from champions_coach.web.navegador import Navegador
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -31,7 +32,7 @@ def navegador() -> Navegador:
 async def test_health(navegador: Navegador) -> None:
     estado, datos = await navegador.pedir_json("GET", "/api/health")
     assert estado == 200
-    assert datos["regulation"] == "M-C"
+    assert datos["regulation"] == load_config(RAIZ / "config.toml").regulation
     assert datos["species"] > 300
 
 

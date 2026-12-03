@@ -84,7 +84,10 @@ def test_lista_blanca(tmp_path: Path) -> None:
 
 def test_se_carga_el_config_del_repo() -> None:
     config = load_config(RAIZ / "config.toml")
-    assert config.regulation == "M-C"
+    # Sin fijar cuál: cambiar de regulación es cambiar el config (RNF-05), y
+    # un test que la clave aquí convierte eso en "cambiar config y tests".
+    assert config.regulation
+    assert (RAIZ / "regulations" / f"{config.regulation}.toml").is_file()
     assert config.regulations_path == RAIZ / "regulations"
     assert config.sqlite_path == RAIZ / "data/champions.sqlite"
 
@@ -92,7 +95,7 @@ def test_se_carga_el_config_del_repo() -> None:
 def test_la_regulacion_activa_sale_del_config() -> None:
     """RF-04: la regulación activa se define en configuración, no en el código."""
     config = load_config(RAIZ / "config.toml")
-    assert config.active_regulation().id == "M-C"
+    assert config.active_regulation().id == config.regulation
 
 
 def test_config_que_no_existe(tmp_path: Path) -> None:
