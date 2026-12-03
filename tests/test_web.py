@@ -82,16 +82,23 @@ def test_health_dice_hasta_cuando_vale_la_regulacion(cliente: TestClient) -> Non
     assert datos["expired"] is (date.today() > regulacion.valid_until)
 
 
-def test_health_dice_con_que_roster_se_construyo(cliente: TestClient) -> None:
+def test_health_dice_de_donde_sale_el_roster(cliente: TestClient) -> None:
     """Las reglas pueden ir por delante del roster, y hay que poder verlo.
 
     Pasa los días que van desde que sale una regulación hasta que el repo
-    de datos publica su delta: `pull` construye con el anterior (y lo
-    avisa) en vez de fallar. Si la app no dijera cuál usó, estaría
-    enseñando un roster viejo bajo un nombre nuevo sin que se note.
+    de datos publica su delta. Hay dos salidas y la página enseña la que
+    toque: o `pull` construye con el delta anterior (y entonces
+    `roster_regulation` dice con cuál), o tira del roster de Showdown, que
+    sí está (y entonces lo dice `roster_source`). Lo que no vale es ninguna
+    de las dos: sería enseñar un roster viejo bajo un nombre nuevo sin que
+    se note.
     """
     datos = cliente.get("/api/health").json()
-    assert datos["roster_regulation"], "la BD no dice con qué se construyó"
+    if datos["roster_regulation"].lower() == datos["regulation"].lower():
+        return  # el delta de la regulación activa ya está publicado
+    assert datos["roster_regulation"] or datos["roster_source"], (
+        "el roster no es el de la regulación activa y la app no dice por qué"
+    )
 
 
 def test_la_pagina_se_sirve(cliente: TestClient) -> None:

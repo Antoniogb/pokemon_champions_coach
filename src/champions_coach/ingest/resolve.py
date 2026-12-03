@@ -46,6 +46,28 @@ class ResolvedRegulation:
     moves: dict[str, Any] = field(default_factory=dict)
     abilities: dict[str, Any] = field(default_factory=dict)
     items: dict[str, Any] = field(default_factory=dict)
+    all_species: dict[str, Any] = field(default_factory=dict)
+    """TODAS las especies del master, legales o no.
+
+    Mismo motivo que `all_items`: lo que cambia de una regulación a otra es
+    **qué subconjunto es legal**, no los datos de cada uno. El master trae las
+    1380 —las Megas que Champions se inventa incluidas—, así que una
+    regulación que legalice a Heatran no necesita datos nuevos, solo decir que
+    entra. Lo usa `ingest/showdown.py`.
+    """
+
+    all_moves: dict[str, Any] = field(default_factory=dict)
+    """TODOS los movimientos del master. Por lo mismo: si entra una especie
+    nueva, entran con ella los movimientos que aprenda."""
+
+    roster_source: str = ""
+    """De dónde salió el roster, si no fue de la cadena de deltas.
+
+    Vacío = de la cadena, lo normal. Se guarda en la tabla `meta` de la BD
+    para que la app pueda decirlo: un roster que no viene de la regulación
+    configurada no se puede enseñar como si viniera.
+    """
+
     all_items: dict[str, Any] = field(default_factory=dict)
     """TODOS los objetos del master, legales o no.
 
@@ -177,5 +199,7 @@ def resolve_regulation(source: Source, regulation_id: str) -> ResolvedRegulation
         moves=moves,
         abilities=abilities,
         items=items,
+        all_species=dict(master_roster),
+        all_moves=dict(master_moves),
         all_items=dict(master_items),
     )

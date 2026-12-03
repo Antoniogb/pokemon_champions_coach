@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from champions_coach.config import Config, ConfigError, load_config
+from champions_coach.ingest import showdown
 from champions_coach.ingest.build import BuildError, build_database
 from champions_coach.ingest.checks import DEFAULT_THRESHOLDS, Thresholds, run_checks
 from champions_coach.ingest.resolve import (
@@ -126,6 +127,43 @@ def _resolver(
     raise fallo
 
 
+def _con_showdown(
+    resuelta: ResolvedRegulation,
+    datos: showdown.DatosShowdown | None,
+    regulacion_id: str,
+    resumen: list[str],
+) -> ResolvedRegulation:
+    """Cambia el roster por el de Showdown y cuenta la diferencia.
+
+    Se dice en el resumen cuántas entran y cuántas salen, no solo el total:
+    un roster que encoge de 345 a 20 también da "un número", y lo que avisa
+    de que algo va mal es ver el movimiento.
+
+    Si Showdown no se deja —no hay red, todavía no tiene el formato de esa
+    regulación, o han cambiado el formato de sus ficheros— se sigue con el
+    roster de los deltas en vez de abortar. Es peor roster, pero es el de
+    antes y la BD queda diciendo que es el de antes, así que la página lo
+    cuenta sola. Dejar el despliegue semanal sin construir sería peor.
+    """
+    antes = set(resuelta.species)
+    try:
+        nueva = showdown.aplicar(
+            resuelta, datos if datos is not None else showdown.descargar(), regulacion_id
+        )
+    except SourceError as exc:
+        resumen.append(f"AVISO: no se ha podido usar el roster de Showdown ({exc})")
+        resumen.append("  sigo con el roster de la cadena de deltas")
+        return resuelta
+    ahora = set(nueva.species)
+    resumen.append(
+        f"roster de Showdown: {len(ahora)} especies "
+        f"(+{len(ahora - antes)} / -{len(antes - ahora)} respecto a la cadena de deltas)"
+    )
+    if antes - ahora:
+        resumen.append(f"  salen: {', '.join(sorted(antes - ahora))}")
+    return nueva
+
+
 def pull(
     config: Config,
     source: Source,
@@ -134,6 +172,7 @@ def pull(
     activate: bool = True,
     thresholds: Thresholds = DEFAULT_THRESHOLDS,
     usage: UsageSnapshot | None = None,
+    datos_showdown: showdown.DatosShowdown | None = None,
 ) -> tuple[Path, list[str]]:
     """Hace la ingesta entera. Devuelve el snapshot y las líneas del resumen."""
     regulacion = (regulation_id or config.regulation).lower()
@@ -141,6 +180,8 @@ def pull(
 
     try:
         resuelta = _resolver(source, config.regulations_path, regulacion, resumen)
+        if config.roster_source == "showdown":
+            resuelta = _con_showdown(resuelta, datos_showdown, regulacion, resumen)
         extras: dict[str, Any] = {
             nombre: source.fetch(ruta) for nombre, ruta in MECHANICS_FILES.items()
         }
@@ -225,6 +266,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--regulation", default=None, help="por defecto, la de config.toml")
     parser.add_argument(
+        "--roster",
+        choices=("deltas", "showdown"),
+        default=None,
+        help="de dónde sale quién es legal; por defecto, lo que diga config.toml",
+    )
+    parser.add_argument(
         "--offline",
         type=Path,
         default=None,
@@ -250,6 +297,8 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as exc:
         print(f"error de configuración: {exc}", file=sys.stderr)
         return 2
+    if args.roster is not None:
+        config = config.model_copy(update={"roster_source": args.roster})
 
     origen: Source = LocalSource(args.offline) if args.offline else HttpSource()
     print(f"leyendo de {origen.describe()}")

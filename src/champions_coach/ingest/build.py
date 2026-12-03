@@ -392,5 +392,6 @@ def _insert_meta(
             ("chain", " -> ".join(resolved.chain)),
             ("built_at", datetime.now(UTC).isoformat(timespec="seconds")),
             ("source", str(extras.get("source", "desconocida"))),
+            ("roster_source", resolved.roster_source),
         ],
     )

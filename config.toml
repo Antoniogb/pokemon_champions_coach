@@ -5,6 +5,13 @@
 regulation = "M-D"
 regulations_dir = "regulations"
 
+# De dónde sale la lista de especies legales (RF-09).
+#   deltas   → la cadena de `pokemon-champions-data`, que publica el delta
+#              de una regulación días después de que entre en vigor.
+#   showdown → el mod `champions` de Pokémon Showdown, que lo tiene desde el
+#              día uno. Los datos de cada especie siguen saliendo del master.
+roster_source = "showdown"
+
 [data]
 # BD generada por el script `pull` (RF-09). En ejecución se abre en solo
 # lectura: el agente nunca escribe aquí ni sale a internet (RNF-07).

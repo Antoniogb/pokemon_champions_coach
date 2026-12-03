@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import tomllib
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -55,6 +56,17 @@ class Config(BaseModel):
 
     regulation: str = "M-C"
     regulations_dir: str = "regulations"
+
+    roster_source: Literal["deltas", "showdown"] = "deltas"
+    """De dónde sale **quién es legal**.
+
+    `deltas` es la cadena de `pokemon-champions-data`, que es exacta pero
+    llega tarde: publica el delta de una regulación días después de que
+    entre en vigor. `showdown` lo saca del mod `champions` de Pokémon
+    Showdown, que está al día desde el primer día. Las stats, los objetos y
+    las habilidades salen del master en los dos casos.
+    """
+
     data: DataPaths = DataPaths()
     agent: AgentConfig = AgentConfig()
 

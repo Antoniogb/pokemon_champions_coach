@@ -589,6 +589,13 @@ class Health(BaseModel):
     son las nuevas, pero el roster todavía no.
     """
 
+    roster_source: str = ""
+    """De dónde salió el roster, si no fue de la cadena de deltas.
+
+    La página lo enseña: es de donde salen hoy las especies nuevas, y quien
+    mira tiene derecho a saber con qué lista está jugando.
+    """
+
     expired: bool = False
     """Si la regulacion ya no esta vigente hoy.
 
@@ -651,6 +658,7 @@ def get_app(config: Config | None = None) -> FastAPI:
             usage=stats.info(),
             valid_until=regulacion.valid_until,
             roster_regulation=dex.roster_regulation(),
+            roster_source=dex.roster_source(),
             expired=regulacion.expired_on(date.today()),
         )
 

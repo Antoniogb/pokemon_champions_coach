@@ -215,13 +215,31 @@ class SqliteDex:
 
     TABLES = ("species", "moves", "items", "abilities", "natures")
 
-    def roster_regulation(self) -> str:
-        """Con qué regulación se construyó esta BD.
+    def roster_source(self) -> str:
+        """De dónde salió la lista de especies legales.
 
-        No tiene por qué ser la activa: mientras el repo de datos no publica
-        el delta de una regulación nueva, `pull` construye con la anterior
-        (ver `ingest/pull.py`). Quien pregunte esto es para poder decirlo.
+        Vacío cuando salió de la cadena de deltas del repo de datos, que es
+        lo de siempre. Si no, la URL de la fuente (hoy, el mod `champions`
+        de Showdown).
         """
+        return self.meta().get("roster_source", "")
+
+    def roster_regulation(self) -> str:
+        """La regulación a la que corresponde de verdad el roster de esta BD.
+
+        Vacío cuando no hay desfase que contar, que es lo normal. Hay desfase
+        cuando la regulación activa todavía no tiene delta publicado y `pull`
+        construyó con la anterior (ver `ingest/pull.py`): entonces esto dice
+        cuál, para que la página y los mensajes de legalidad puedan decirlo.
+
+        Con el roster de Showdown no hay desfase aunque la BD se haya
+        construido sobre el delta anterior: Showdown publica el roster de la
+        regulación en vigor sin esperar al repo de datos, y es ese el que
+        está en la BD. Lo que se construyó sobre el delta viejo son los datos
+        de cada especie, que no cambian de una regulación a otra.
+        """
+        if self.roster_source():
+            return ""
         return self.meta().get("regulation", "")
 
     def count(self, table: str) -> int:

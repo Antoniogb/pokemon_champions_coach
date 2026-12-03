@@ -666,6 +666,11 @@ async function arrancar() {
   if (roster && roster.toLowerCase() !== String(salud.regulation).toLowerCase()) {
     linea.textContent += ` · roster todavía de ${roster.toUpperCase()}`;
   }
+  // Y puede ir por delante: el mod de Showdown tiene el roster nuevo desde
+  // el día uno, así que de ahí salen las altas mientras el delta no está.
+  if (String(salud.roster_source || "").includes("pokemon-showdown")) {
+    linea.textContent += " · roster de Showdown";
+  }
   linea.classList.toggle("caducada", Boolean(salud.expired));
   if (salud.expired) {
     linea.textContent += ` · ⚠ caducó el ${enEspanol(salud.valid_until)}`;
