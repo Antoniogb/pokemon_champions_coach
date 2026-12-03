@@ -260,6 +260,46 @@ async function setMasUsado(speciesId) {
   }
 }
 
+/** La habilidad que más se lleva con esta especie, de entre las suyas. */
+async function habilidadMasUsada(especieId) {
+  const especie = estado.porId.get(especieId);
+  if (!especie || !especie.abilities.length) return null;
+  const uso = (await opcionesDe(especieId)).abilities || {};
+  const opciones = especie.abilities.map((a) => ({ id: a, name: a }));
+  return porUso(opciones, uso)[0].id;
+}
+
+/**
+ * Una Mega puesta a pelo pasa a ser su base, con la piedra y el botón.
+ *
+ * Elegir Garchomp-Mega en el selector —o traerlo en un paste— es decir
+ * "quiero este bicho megaevolucionado", no "quiero registrar Garchomp-Mega":
+ * eso último no es un equipo legal, en la hoja va Garchomp con Garchompite.
+ * Se guarda así, y el hueco sale ya megaevolucionado, que es lo que pedías.
+ *
+ * La habilidad hay que mirarla: la de la Mega no es legal en la base (Sand
+ * Force no la tiene Garchomp), así que si no vale se pone la más jugada.
+ */
+async function comoMega(miembro) {
+  const elegida = estado.porId.get(miembro.species);
+  if (!elegida || !elegida.mega_of || !elegida.required_item) return miembro;
+  const base = estado.porId.get(elegida.mega_of);
+  if (!base) return miembro;
+  return {
+    ...miembro,
+    species: base.id,
+    item: elegida.required_item,
+    mega: true,
+    ability: base.abilities.includes(miembro.ability)
+      ? miembro.ability
+      : await habilidadMasUsada(base.id),
+  };
+}
+
+function normalizaMegas(miembros) {
+  return Promise.all(miembros.map(comoMega));
+}
+
 /**
  * Pone una especie en un hueco, con el set más jugado si lo hay.
  *
@@ -269,9 +309,10 @@ async function setMasUsado(speciesId) {
  */
 async function ponEspecie(indice, speciesId) {
   const set = await setMasUsado(speciesId);
-  estado.equipo[indice] = set
+  const miembro = set
     ? { ...set, sp: { ...set.sp }, moves: [...set.moves] }
     : nuevoMiembro(speciesId);
+  estado.equipo[indice] = await comoMega(miembro);
   estado.seleccion = indice;
   await refrescar();
 }
@@ -296,7 +337,10 @@ function porUso(opciones, tasas) {
 async function pintaEditor() {
   const panel = $("#editor");
   if (estado.seleccion === null || !estado.equipo[estado.seleccion]) {
-    panel.hidden = true;
+    // Sin hueco elegido el panel no se esconde: `pintaPestanas` acaba de
+    // dejar ahí el "elige un Pokémon", y esconderlo dejaba la pestaña en
+    // blanco —se veía al importar un paste, que no elige hueco—.
+    panel.hidden = false;
     // Sin editor no hay panel de daño: que un slider de otro sitio no
     // dispare una petición contra un hueco que ya no está.
     refrescaDano = () => {};
@@ -692,9 +736,16 @@ async function cargarPaste(texto) {
     error.hidden = false;
     return false;
   }
-  estado.equipo = datos.team.members.map((m) => ({ ...m, sp: { ...m.sp } }));
+  const crudos = datos.team.members.map((m) => ({ ...m, sp: { ...m.sp } }));
+  estado.equipo = await normalizaMegas(crudos);
   estado.seleccion = null;
   guardaEquipo();
+  // Si el paste traía Megas, el informe que acaba de contestar el servidor
+  // es de otro equipo que este: se vuelve a pedir en vez de enseñar aquel.
+  if (estado.equipo.some((m, i) => m.species !== crudos[i].species)) {
+    await refrescar();
+    return true;
+  }
   pinta(datos);
   marcaInfractores(datos.legality);
   return true;
@@ -816,7 +867,7 @@ async function arrancar() {
   }
 
   pintaGuardados();
-  estado.equipo = recuperaEquipo();
+  estado.equipo = await normalizaMegas(recuperaEquipo());
   if (estado.avisoGuardado) {
     const aviso = el("div", "pendiente");
     aviso.append(el("strong", null, "Al recuperar el equipo:"));
@@ -873,7 +924,7 @@ $("#guardar").addEventListener("click", () => {
   pintaGuardados(nombre);
 });
 
-$("#equipos").addEventListener("change", () => {
+$("#equipos").addEventListener("change", async () => {
   const nombre = $("#equipos").value;
   $("#borrar-equipo").disabled = !nombre;
   if (!nombre) return;
@@ -881,7 +932,7 @@ $("#equipos").addEventListener("change", () => {
   if (!Array.isArray(guardado)) return;
   // Copia, para que editar el equipo cargado no toque el guardado hasta que
   // lo vuelvas a guardar tú.
-  estado.equipo = JSON.parse(JSON.stringify(guardado));
+  estado.equipo = await normalizaMegas(JSON.parse(JSON.stringify(guardado)));
   estado.seleccion = estado.equipo.length ? 0 : null;
   refrescar();
 });
