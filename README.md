@@ -179,6 +179,13 @@ Una regulación nueva no es una actualización de datos: hay que copiar
 `config.toml`. Y el delta tiene que existir antes en
 `vbbjandrade/pokemon-champions-data`, que es de donde sale el roster.
 
+`regulations/M-D.toml` ya está escrito —vigente del 02-12-2026 al
+03-03-2027, mismos límites y cláusulas que M-C—, pero `config.toml` sigue
+apuntando a M-C **a propósito**: ese repo todavía no publica el delta de
+`m-d`, así que cambiarlo ahora haría fallar el `pull` del workflow y el
+sitio dejaría de desplegarse. Es un cambio de una línea el día que lo
+publiquen.
+
 ### Con servidor, en el PC
 
 ```bash

@@ -1,0 +1,57 @@
+# Regulación M-D de Pokémon Champions (VGC dobles).
+#
+# Vigente del 2 de diciembre de 2026 al 3 de marzo de 2027. Copiada de
+# `M-C.toml`, que es justo lo que manda su cabecera: id nuevo, fecha nueva y
+# `regulation` en config.toml. Código, ninguno (RNF-05).
+#
+# Los límites, el nivel y las cláusulas son los mismos que en M-C. Lo que
+# cambia M-D es a quién deja jugar: añade 24 Pokémon y 4 Megas —Heatran,
+# Latias, Latios, Regieleki, Dondozo, los Tatsugiri...—, y eso vive en el
+# roster, no en este fichero. Sigue sin haber legendarios restringidos, ni
+# Paradoja, ni Tesoros de la Ruina.
+#
+# La fecha de fin: la mayoría de fuentes dan el 3 de marzo de 2027 a las
+# 01:59 UTC, alguna dice el 6. Se usa la primera, y con el mismo criterio
+# que M-C: `valid_until` es el último día en que la regulación está en pie.
+#
+# ⚠ ANTES de apuntar `config.toml` aquí: el roster sale del delta de
+# `vbbjandrade/pokemon-champions-data`, y a 03-12-2026 ese repo solo publica
+# `m-a`, `m-b` y `m-c`. Con `regulation = "M-D"`, `pull` busca
+# `data/regulations/m-d/delta.json`, no lo encuentra, falla, y el workflow
+# de Pages deja de desplegar. Cambiarlo el día que lo publiquen.
+
+id = "M-D"
+name = "Regulación M-D"
+valid_until = 2027-03-03
+level = 50
+
+[limits]
+team_size_min = 1
+team_size_max = 6
+sp_total_max = 66
+sp_stat_max = 32
+moves_min = 1
+moves_max = 4
+
+[clauses]
+# Species Clause: no se puede repetir número de la Pokédex Nacional.
+species = true
+# Item Clause: no se puede repetir objeto.
+item = true
+
+[species]
+# "allowed" = `entries` es la lista blanca de lo que se puede usar.
+mode = "allowed"
+
+# PENDIENTE (RF-09): igual que en M-C, la lista real sale del delta de
+# pokemon-champions-data, que todavía no existe para M-D. Mientras
+# `loaded = false`, validate_team NO da las especies por buenas: las reporta
+# como "no comprobado". No pongas `loaded = true` hasta que `entries` tenga
+# el roster de verdad.
+loaded = false
+entries = []
+
+[items]
+# Objetos prohibidos por la regulación, si los hay.
+loaded = false
+banned = []
