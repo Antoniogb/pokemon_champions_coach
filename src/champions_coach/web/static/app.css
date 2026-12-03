@@ -798,3 +798,15 @@ button.mega[aria-pressed="true"] {
   border-color: #a78bfa;
   color: #c4b5fd;
 }
+
+.nota-mega { color: #c4b5fd; font-size: 0.72rem; }
+
+button.mega img.mini {
+  width: 26px; height: 26px; object-fit: contain; image-rendering: pixelated;
+  vertical-align: middle; margin-right: 0.4rem;
+}
+
+/* El hueco megado se tiñe, no se le cambia el borde: el borde ya lo usan
+   `activo`, `ilegal` e `infractor`, y se pisarían entre ellos. */
+.hueco.megado { background: rgba(167, 139, 250, 0.10); }
+.hueco.megado .nombre { color: #c4b5fd; }

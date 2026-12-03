@@ -92,8 +92,13 @@ function pintaHuecos() {
   const destino = $("#huecos");
   destino.replaceChildren();
   estado.equipo.forEach((miembro, indice) => {
-    const especie = estado.porId.get(miembro.species);
+    // Con la Mega puesta el hueco se pinta como la Mega —sprite, nombre y
+    // tipos—, que es con lo que se está calculando. El equipo y el paste
+    // siguen siendo la base: esto es solo lo que se ve.
+    const megaDelHueco = miembro.mega ? megaPosible(miembro) : null;
+    const especie = megaDelHueco || estado.porId.get(miembro.species);
     const hueco = el("div", "hueco" + (indice === estado.seleccion ? " activo" : ""));
+    if (megaDelHueco) hueco.classList.add("megado");
     hueco.addEventListener("click", () => seleccionar(indice));
 
     // Las infracciones traen el índice del miembro (`member` en el informe),
@@ -177,9 +182,9 @@ function pintaHuecos() {
 
 // --- Editor ---------------------------------------------------------------
 
-function campo(etiqueta, control) {
+function campo(etiqueta, ...controles) {
   const envoltorio = el("label", "campo");
-  envoltorio.append(el("span", null, etiqueta), control);
+  envoltorio.append(el("span", null, etiqueta), ...controles);
   return envoltorio;
 }
 
@@ -300,12 +305,18 @@ async function pintaEditor() {
   panel.hidden = false;
   const miembro = estado.equipo[estado.seleccion];
   const especie = estado.porId.get(miembro.species);
+  // `especie` es lo que se guarda y se exporta; `mostrada` es con lo que se
+  // calcula. Son la misma salvo con la Mega puesta, y ahí los tipos y las
+  // stats base que se enseñan tienen que ser las de la Mega o el panel
+  // estaría contando una cosa distinta de la que usa la calculadora.
+  const megaActiva = miembro.mega ? megaPosible(miembro) : null;
+  const mostrada = megaActiva || especie;
   panel.replaceChildren();
   const titulo = el("div", "titulo-editor");
   titulo.append(el("h2", null, `Hueco ${estado.seleccion + 1}`));
-  if (especie) {
+  if (mostrada) {
     const chapas = el("div", "chapas");
-    especie.types.forEach((t, i) => chapas.append(chipTipo(t, especie.types_es[i])));
+    mostrada.types.forEach((t, i) => chapas.append(chipTipo(t, mostrada.types_es[i])));
     titulo.append(chapas);
   }
 
@@ -348,12 +359,21 @@ async function pintaEditor() {
     (especie ? especie.abilities : []).map((a) => ({ id: a, name: a })),
     uso.abilities,
   );
-  campos.append(campo("Habilidad", selector(
+  const selHabilidad = selector(
     habilidades.map((a) => ({ id: a.id, name: etiquetaConUso(a.name, a.usage) })),
     miembro.ability,
     (v) => { miembro.ability = v; refrescar(); },
     "— ninguna —",
-  )));
+  );
+  const campoHabilidad = campo("Habilidad", selHabilidad);
+  if (megaActiva) {
+    // La Mega trae la suya puesta —Garchomp-Mega es Sand Force, no Rough
+    // Skin—, así que lo que se guarda y lo que se calcula no coinciden.
+    // Mejor decirlo que dejar que se note en los números.
+    const suya = megaActiva.ability_names[0] || megaActiva.abilities[0] || "—";
+    campoHabilidad.append(el("small", "nota-mega", `Al calcular: ${suya}`));
+  }
+  campos.append(campoHabilidad);
 
   campos.append(campo("Objeto", creaCombo({
     opciones: porUso(estado.dex.items, uso.items),
@@ -364,17 +384,40 @@ async function pintaEditor() {
 
   const mega = megaPosible(miembro);
   if (mega) {
-    const boton = el("button", "secundario mega", `Mega · ${mega.name}`);
+    const boton = el("button", "secundario mega", mega.name);
     boton.type = "button";
     boton.setAttribute("aria-pressed", miembro.mega ? "true" : "false");
     boton.title = "Calcula con las stats y los tipos de la Mega. El equipo "
       + "y el paste siguen siendo la forma base, que es la que se registra.";
+    boton.prepend(miniSprite(mega.sprite));
     boton.addEventListener("click", () => { miembro.mega = !miembro.mega; refrescar(); });
     campos.append(campo("Mega-evolución", boton));
-  } else if (miembro.mega) {
-    // Le han quitado la piedra o cambiado de especie: la Mega ya no puede
-    // ser, y dejar la marca puesta calcularía con otra cosa sin decirlo.
-    miembro.mega = false;
+  } else {
+    if (miembro.mega) {
+      // Le han quitado la piedra o cambiado de especie: la Mega ya no puede
+      // ser, y dejar la marca puesta calcularía con otra cosa sin decirlo.
+      miembro.mega = false;
+    }
+    // Tiene Mega pero no lleva la piedra. Saber *cuál* es la piedra obliga
+    // a buscarla entre 300 objetos, así que el botón la pone de una vez.
+    const suyas = megasDeEspecie(miembro.species);
+    if (suyas.length) {
+      const botones = suyas.map((suya) => {
+        const piedra = nombreObjeto(suya.required_item);
+        const boton = el("button", "secundario mega", `${suya.name} · ${piedra}`);
+        boton.type = "button";
+        boton.title = `${suya.name} necesita ${piedra}. Al pulsar se la pone en `
+          + "el hueco, en lugar del objeto que lleve ahora.";
+        boton.prepend(miniSprite(suya.sprite));
+        boton.addEventListener("click", () => {
+          miembro.item = suya.required_item;
+          miembro.mega = true;
+          refrescar();
+        });
+        return boton;
+      });
+      campos.append(campo("Mega-evolución", ...botones));
+    }
   }
 
   const naturalezas = porUso(
@@ -409,7 +452,7 @@ async function pintaEditor() {
   }
   panel.append(caja);
 
-  panel.append(pintaSp(miembro, especie));
+  panel.append(pintaSp(miembro, mostrada));
 }
 
 /**
@@ -548,6 +591,34 @@ function megaPosible(miembro) {
   return estado.dex.species.find(
     (e) => e.mega_of === miembro.species && e.required_item === miembro.item,
   ) || null;
+}
+
+/** Las Megas de esta especie, lleve o no la piedra puesta.
+ *
+ * Es `megaPosible` sin mirar el objeto: sirve para ofrecer la piedra a quien
+ * todavía no la lleva. Son varias más veces de las que uno diría: Charizard
+ * y Raichu tienen X e Y, y Absol, Garchomp y Lucario tienen su Mega y su
+ * Mega Z, cada una con su piedra. Se ofrecen todas.
+ */
+function megasDeEspecie(especieId) {
+  return estado.dex.species
+    .filter((e) => e.mega_of === especieId && e.required_item)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function nombreObjeto(objetoId) {
+  const objeto = (estado.dex.items || []).find((o) => o.id === objetoId);
+  return objeto ? objeto.name : objetoId;
+}
+
+/** El sprite pequeño que va dentro del botón de Mega. */
+function miniSprite(url) {
+  const img = el("img", "mini");
+  img.src = url;
+  img.alt = "";
+  img.loading = "lazy";
+  img.addEventListener("error", () => img.remove());
+  return img;
 }
 
 /** El equipo tal y como hay que calcularlo, con las Megas ya puestas.
