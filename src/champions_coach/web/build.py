@@ -58,6 +58,32 @@ def _sin_raiz(texto: str) -> str:
     return texto.replace('"/static/', '"static/').replace('"/sw.js"', '"sw.js"')
 
 
+def _manifiesto(texto: str) -> str:
+    """Las rutas del manifest son relativas **al manifest**, no a la página.
+
+    Esta es la trampa del fichero y cuesta verla, porque las dos cosas se
+    llaman "ruta relativa" y no son la misma: `index.html` está en la raíz
+    del sitio y `manifest.json` cuelga de `static/`, así que lo que vale
+    para uno no vale para el otro.
+
+    Pasándole `_sin_raiz` como al HTML, que es lo que se hacía antes, salía
+    esto en GitHub Pages:
+
+    * `start_url: "./"` -> `<sitio>/static/`, que es un 404.
+    * `"static/icon-192.png"` -> `<sitio>/static/static/icon-192.png`, otro.
+
+    Y el icono roto no es un detalle estético: Chrome pide un icono que
+    cargue de verdad para ofrecer "Instalar aplicación", así que el efecto
+    visible era que en Android no salía la opción de instalar.
+    """
+    return (
+        # El manifest ya vive en `static/`: los iconos son hermanos suyos.
+        texto.replace('"/static/', '"')
+        .replace('"start_url": "/"', '"start_url": "../"')
+        .replace('"scope": "/"', '"scope": "../"')
+    )
+
+
 def construir(raiz: Path, config: Config, destino: Path) -> Path:
     """Deja en `destino` el sitio entero. Devuelve la carpeta."""
     if destino.exists():
@@ -76,10 +102,9 @@ def construir(raiz: Path, config: Config, destino: Path) -> Path:
     (destino / "index.html").write_text(html, encoding="utf-8")
     (destino / "static" / "index.html").unlink()
 
-    # El manifest también lleva rutas absolutas.
-    manifiesto = _sin_raiz((ESTATICOS / "manifest.json").read_text(encoding="utf-8"))
-    manifiesto = manifiesto.replace('"start_url": "/"', '"start_url": "./"')
-    manifiesto = manifiesto.replace('"scope": "/"', '"scope": "./"')
+    # El manifest también lleva rutas absolutas, pero con otra regla: ver
+    # `_manifiesto`.
+    manifiesto = _manifiesto((ESTATICOS / "manifest.json").read_text(encoding="utf-8"))
     (destino / "static" / "manifest.json").write_text(manifiesto, encoding="utf-8")
 
     # El service worker, con una versión nueva para que la caché anterior
