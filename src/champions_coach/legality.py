@@ -253,8 +253,32 @@ def _check_moves(
             )
 
 
+def _sin_roster(especie: str, reg: Regulation, roster: str | None) -> str:
+    """Por qué no está, sin acusar a quien no tiene la culpa.
+
+    Si la BD se construyó con la regulación activa, no está y punto. Si se
+    construyó con una anterior —lo que pasa durante los días que van desde
+    que sale una regulación hasta que publican su delta—, decir que "no está
+    en Champions" sería falso: puede estar perfectamente, y ser el roster el
+    que va por detrás. Esto se nota, por ejemplo, con Heatran los primeros
+    días de M-D.
+    """
+    if roster and roster.lower() != reg.id.lower():
+        return (
+            f"{especie} no está en el roster de {roster.upper()}, que es con el que está "
+            f"construida la base de datos. Puede que sí entre en {reg.id}: sus datos "
+            "todavía no están publicados"
+        )
+    return f"{especie} no está en el roster de Champions"
+
+
 def _check_species(
-    miembro: PokemonSet, indice: int, reg: Regulation, dex: Dex | None, acc: _Acumulador
+    miembro: PokemonSet,
+    indice: int,
+    reg: Regulation,
+    dex: Dex | None,
+    acc: _Acumulador,
+    roster: str | None = None,
 ) -> None:
     if dex is None:
         acc.pending("no hay BD cargada: no se ha comprobado que las especies existan")
@@ -262,7 +286,7 @@ def _check_species(
         acc.add(
             Violation(
                 code="species_unknown",
-                message=f"{miembro.species} no está en el roster de Champions",
+                message=_sin_roster(miembro.species, reg, roster),
                 member=indice,
                 species=miembro.species,
             )
@@ -324,6 +348,7 @@ def validate_team(
     *,
     dex: Dex | None = None,
     today: date | None = None,
+    roster_regulation: str | None = None,
 ) -> LegalityReport:
     """Comprueba un equipo contra una regulación. RF-04.
 
@@ -346,7 +371,7 @@ def validate_team(
     _check_clauses(team, regulation, acc)
 
     for indice, miembro in enumerate(team.members):
-        _check_species(miembro, indice, regulation, dex, acc)
+        _check_species(miembro, indice, regulation, dex, acc, roster_regulation)
         _check_item(miembro, indice, regulation, acc)
         _check_level(miembro, indice, regulation, acc)
         _check_spread(miembro, indice, regulation, acc)

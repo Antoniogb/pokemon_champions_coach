@@ -650,7 +650,7 @@ def get_app(config: Config | None = None) -> FastAPI:
             has_usage=stats.available,
             usage=stats.info(),
             valid_until=regulacion.valid_until,
-            roster_regulation=dex.meta().get("regulation", ""),
+            roster_regulation=dex.roster_regulation(),
             expired=regulacion.expired_on(date.today()),
         )
 
@@ -670,9 +670,7 @@ def get_app(config: Config | None = None) -> FastAPI:
                 if especie is None:
                     # Está en las estadísticas pero no en esta regulación.
                     continue
-                salida.append(
-                    (most_used_set(fila.species_id, stats), especie, fila.usage)
-                )
+                salida.append((most_used_set(fila.species_id, stats), especie, fila.usage))
             return salida
 
         elegidos = []
@@ -703,7 +701,13 @@ def get_app(config: Config | None = None) -> FastAPI:
             regulation=regulacion.id,
             team=equipo,
             warnings=avisos,
-            legality=validate_team(equipo, regulacion, dex=dex, today=date.today()),
+            legality=validate_team(
+                equipo,
+                regulacion,
+                dex=dex,
+                today=date.today(),
+                roster_regulation=dex.roster_regulation(),
+            ),
             types=type_report(equipo, dex),
             roles=roles,
             meta=meta_report(equipo, dex, stats, top=top),

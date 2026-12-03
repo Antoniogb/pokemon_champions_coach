@@ -230,8 +230,6 @@ def _build_static(args: argparse.Namespace) -> int:
     return 0
 
 
-
-
 def _web(args: argparse.Namespace) -> int:
     """Levanta la web. Escucha solo en local: es de un usuario (RNF-08)."""
     import uvicorn
@@ -372,7 +370,17 @@ def _analyze(args: argparse.Namespace) -> int:
             print("\n  Avisos al leer el paste:")
             for aviso in resultado.warnings:
                 print(f"    - {aviso}")
-        print(render_legality(validate_team(equipo, regulacion, dex=dex, today=date.today())))
+        print(
+            render_legality(
+                validate_team(
+                    equipo,
+                    regulacion,
+                    dex=dex,
+                    today=date.today(),
+                    roster_regulation=dex.roster_regulation(),
+                )
+            )
+        )
         print(render_types(type_report(equipo, dex)))
         print(render_roles(role_report(equipo, dex=dex)))
         print(render_meta(meta_report(equipo, dex, stats, top=args.top), equipo))

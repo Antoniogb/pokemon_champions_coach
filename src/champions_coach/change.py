@@ -255,7 +255,13 @@ class _Fotografia:
         top: int,
         today: date | None,
     ) -> None:
-        self.legalidad: LegalityReport = validate_team(team, regulation, dex=dex, today=today)
+        self.legalidad: LegalityReport = validate_team(
+            team,
+            regulation,
+            dex=dex,
+            today=today,
+            roster_regulation=dex.roster_regulation(),
+        )
         self.tipos: TypeReport = type_report(team, dex)
         self.roles: RoleReport = role_report(team, dex=dex)
         self.meta: MetaReport = meta_report(team, dex, stats, top=top)

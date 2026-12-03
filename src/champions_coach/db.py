@@ -215,6 +215,15 @@ class SqliteDex:
 
     TABLES = ("species", "moves", "items", "abilities", "natures")
 
+    def roster_regulation(self) -> str:
+        """Con qué regulación se construyó esta BD.
+
+        No tiene por qué ser la activa: mientras el repo de datos no publica
+        el delta de una regulación nueva, `pull` construye con la anterior
+        (ver `ingest/pull.py`). Quien pregunte esto es para poder decirlo.
+        """
+        return self.meta().get("regulation", "")
+
     def count(self, table: str) -> int:
         if table not in (*self.TABLES, "learnsets"):
             raise DatabaseError(f"tabla desconocida: {table!r}")

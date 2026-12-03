@@ -144,6 +144,33 @@ def test_especie_que_no_existe() -> None:
     assert "species_unknown" in informe.codes()
 
 
+def test_si_el_roster_es_el_de_otra_regulacion_el_mensaje_lo_dice() -> None:
+    """No es lo mismo "no existe" que "todavía no tengo sus datos".
+
+    Mientras el repo de datos no publica el delta de la regulación nueva, la
+    BD se construye con la anterior. Decir ahí que un Pokémon "no está en el
+    roster de Champions" sería mentir: puede estar perfectamente y ser la BD
+    la que va por detrás. Es el caso de Heatran los primeros días de M-D.
+    """
+    miembro = PokemonSet(species="pikablu", moves=("protect",))
+    equipo_ = Team(regulation="TEST", members=(miembro,))
+
+    informe = validate_team(equipo_, ABIERTA, dex=DEX, roster_regulation="M-C")
+    mensaje = next(v.message for v in informe.violations if v.code == "species_unknown")
+    assert "M-C" in mensaje
+    assert "TEST" in mensaje, "tiene que decir que quizá sí entre en la activa"
+
+
+def test_si_el_roster_es_el_de_la_activa_el_mensaje_no_se_complica() -> None:
+    """Cuando coinciden no hay matiz que explicar: no está y punto."""
+    miembro = PokemonSet(species="pikablu", moves=("protect",))
+    equipo_ = Team(regulation="TEST", members=(miembro,))
+
+    informe = validate_team(equipo_, ABIERTA, dex=DEX, roster_regulation="test")
+    mensaje = next(v.message for v in informe.violations if v.code == "species_unknown")
+    assert mensaje == "pikablu no está en el roster de Champions"
+
+
 def test_movimiento_que_no_aprende() -> None:
     miembro = PokemonSet(species="garchomp", moves=("moonblast",))
     informe = validate_team(Team(regulation="TEST", members=(miembro,)), ABIERTA, dex=DEX)

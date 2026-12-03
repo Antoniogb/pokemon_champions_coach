@@ -165,7 +165,13 @@ class SessionState:
             except ValueError:  # pragma: no cover - rol fuera del vocabulario
                 continue
         self.reports = Reports(
-            legality=validate_team(self.team, self.regulation, dex=dex, today=date.today()),
+            legality=validate_team(
+                self.team,
+                self.regulation,
+                dex=dex,
+                today=date.today(),
+                roster_regulation=dex.roster_regulation(),
+            ),
             types=type_report(self.team, dex),
             roles=roles,
             meta=meta_report(self.team, dex, stats, top=top),
