@@ -222,7 +222,7 @@ def test_lo_no_comprobado_se_arrastra(
 ) -> None:
     equipo, dex, stats, reg = mundo
     informe = check_change(equipo, Change(member=0, item="choicescarf"), dex, stats, reg, top=10)
-    assert any("lista de especies" in u for u in informe.unchecked)
+    assert any("lista de objetos" in u for u in informe.unchecked)
 
 
 # --- Sustituir una especie trae su propio set -----------------------------

@@ -196,10 +196,28 @@ def test_sin_dex_no_se_da_por_bueno() -> None:
 
 
 def test_lista_de_especies_sin_cargar() -> None:
+    """Sin lista en la regulación y con la BD construida con otra, no hay check.
+
+    Las dos cosas a la vez: el fichero de la regulación no dice qué entra y
+    el roster de la BD es el de la anterior. Ahí no queda nada que compruebe
+    la legalidad de las especies, y hay que decirlo.
+    """
     reg = ABIERTA.model_copy(update={"species": SpeciesPolicy(mode="allowed", loaded=False)})
-    informe = validate_team(equipo(LEGAL), reg, dex=DEX)
+    informe = validate_team(equipo(LEGAL), reg, dex=DEX, roster_regulation="m-c")
     assert "species_banned" not in informe.codes()
     assert any("lista de especies" in m for m in informe.unchecked)
+
+
+def test_con_el_roster_bueno_no_hace_falta_la_lista() -> None:
+    """Si la BD trae el roster de esta regulación, el roster es el check.
+
+    Pasa desde que el roster sale de Showdown, que lo publica el día uno:
+    la regulación sigue sin lista propia, pero ya no hay hueco que avisar.
+    Avisarlo igualmente sería asustar en falso.
+    """
+    reg = ABIERTA.model_copy(update={"species": SpeciesPolicy(mode="allowed", loaded=False)})
+    informe = validate_team(equipo(LEGAL), reg, dex=DEX)
+    assert not any("lista de especies" in m for m in informe.unchecked)
 
 
 def test_sin_learnset_se_apunta_una_sola_vez() -> None:

@@ -293,10 +293,16 @@ def _check_species(
         )
 
     if not reg.species.loaded:
-        acc.pending(
-            f"la regulación {reg.id} todavía no tiene cargada su lista de especies: "
-            "no se ha comprobado qué está permitido"
-        )
+        # Solo es un hueco de verdad si el roster de la BD no es el de esta
+        # regulación: entonces no hay nada que diga qué entra y qué no. Si
+        # la BD trae el roster bueno —porque su delta está publicado o
+        # porque viene de Showdown—, la comprobación de arriba ya es la
+        # comprobación, y avisar de lo contrario sería asustar en falso.
+        if roster:
+            acc.pending(
+                f"la regulación {reg.id} todavía no tiene cargada su lista de especies: "
+                "no se ha comprobado qué está permitido"
+            )
     elif not reg.species.allows(miembro.species):
         acc.add(
             Violation(
