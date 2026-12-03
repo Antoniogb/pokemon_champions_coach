@@ -318,3 +318,86 @@ def _con_floette() -> DatosShowdown:
         },
         formats=FORMATS,
     )
+
+
+# --- De qué forma sale cada Mega ------------------------------------------
+
+
+def _con_megas() -> DatosShowdown:
+    """`datos` más tres Megas: la normal, la de otra forma y una falsa."""
+    return DatosShowdown(
+        formats_data=FORMATS_DATA.replace(
+            "};",
+            '\tgarchompmega: {\n\t\tdoublesTier: "DOU",\n\t},\n'
+            '\tfloettemega: {\n\t\tdoublesTier: "DOU",\n\t},\n'
+            '\tfloetteeternal: {\n\t\tdoublesTier: "DOU",\n\t},\n};',
+        ),
+        learnsets=LEARNSETS,
+        pokedex={
+            **POKEDEX,
+            "garchompmega": {"baseSpecies": "Garchomp", "requiredItem": "Garchompite"},
+            "floettemega": {
+                "baseSpecies": "Floette",
+                "battleOnly": "Floette-Eternal",
+                "requiredItem": "Floettite",
+            },
+            "floetteeternal": {"baseSpecies": "Floette"},
+        },
+        formats=FORMATS,
+    )
+
+
+def _megas(nueva: ResolvedRegulation) -> dict[str, str]:
+    return {i: d["megaOf"] for i, d in nueva.species.items() if d.get("megaOf")}
+
+
+def _resuelta_con_megas() -> ResolvedRegulation:
+    base = _resuelta()
+    return replace(
+        base,
+        all_species={
+            **base.all_species,
+            "garchompmega": {"name": "Mega Garchomp"},
+            "floettemega": {"name": "Mega Floette"},
+            "floetteeternal": {"name": "Floette-Eternal"},
+        },
+    )
+
+
+def test_una_mega_sale_de_su_base() -> None:
+    """Mega Garchomp sale de Garchomp, que es lo que dice `baseSpecies`."""
+    nueva = aplicar(_resuelta_con_megas(), _con_megas(), "m-d", minimo=1)
+    assert _megas(nueva)["garchompmega"] == "garchomp"
+
+
+def test_una_mega_de_otra_forma_sale_de_esa_forma() -> None:
+    """Mega Floette sale de Floette-**Eterna**, no de Floette.
+
+    `baseSpecies` dice Floette, que es la familia; el que acierta es
+    `battleOnly`. Sin este matiz el botón saldría en el Pokémon que no es.
+    """
+    nueva = aplicar(_resuelta_con_megas(), _con_megas(), "m-d", minimo=1)
+    assert _megas(nueva)["floettemega"] == "floetteeternal"
+
+
+def test_lo_que_no_lleva_piedra_no_es_una_mega() -> None:
+    """Aegislash-Filo también aparece en combate, y no mega-evoluciona."""
+    nueva = aplicar(_resuelta_con_megas(), _con_megas(), "m-d", minimo=1)
+    assert "aegislashblade" not in _megas(nueva)
+    assert "pikachu" not in _megas(nueva)
+
+
+def test_si_la_base_no_esta_en_el_roster_no_se_apunta() -> None:
+    """Es Mega Meowstic-F: existe, pero su base no se puede llevar.
+
+    Dejar el vínculo apuntando a algo que no está pondría el botón en un
+    Pokémon que no se puede elegir.
+    """
+    sin_floette = replace(
+        _resuelta_con_megas(),
+        all_species={
+            k: v for k, v in _resuelta_con_megas().all_species.items() if k != "floetteeternal"
+        },
+    )
+    nueva = aplicar(sin_floette, _con_megas(), "m-d", minimo=1)
+    assert "floettemega" not in _megas(nueva)

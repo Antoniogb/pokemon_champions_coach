@@ -80,6 +80,16 @@ class Species(BaseModel):
     abilities: tuple[str, ...] = ()
     has_mega: bool = False
 
+    required_item: str | None = None
+    """El objeto sin el que esta forma no existe: la piedra, en las Megas."""
+
+    mega_of: str | None = None
+    """De qué forma sale esta Mega. `None` en todo lo que no sea una Mega.
+
+    Con esto y `required_item` se sabe que Garchomp con Garchompita puede
+    pasar a ser Mega Garchomp, que es lo que mira el botón de Mega.
+    """
+
 
 class Move(BaseModel):
     """Datos fijos de un movimiento, tal y como los sirve la BD local."""

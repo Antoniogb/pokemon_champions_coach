@@ -268,7 +268,8 @@ class SqliteDex:
 
     def _load_species(self, species_id: str) -> Species | None:
         fila: Any = self._conn.execute(
-            "SELECT id, name, hp, atk, defense, spa, spd, spe, form FROM species WHERE id = ?",
+            "SELECT id, name, hp, atk, defense, spa, spd, spe, form, required_item, mega_of "
+            "FROM species WHERE id = ?",
             (species_id,),
         ).fetchone()
         if fila is None:
@@ -303,6 +304,8 @@ class SqliteDex:
             ),
             abilities=habilidades,
             has_mega=bool(fila["form"] == "Mega"),
+            required_item=fila["required_item"],
+            mega_of=fila["mega_of"],
         )
 
     def _load_move(self, move_id: str) -> Move | None:

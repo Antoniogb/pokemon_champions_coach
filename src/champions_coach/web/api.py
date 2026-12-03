@@ -112,6 +112,12 @@ class SpeciesOut(BaseModel):
     base_stats: dict[str, int]
     usage: float | None = None
 
+    required_item: str | None = None
+    """La piedra, en las Megas. La página la compara con el objeto del hueco."""
+
+    mega_of: str | None = None
+    """De qué forma sale esta Mega, para el botón de Mega del editor."""
+
 
 class NamedOut(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -751,6 +757,8 @@ def get_app(config: Config | None = None) -> FastAPI:
                     ability_names=tuple(habilidades.get(a, a) for a in especie.abilities),
                     base_stats=especie.base_stats.model_dump(by_alias=True),
                     usage=usos.get(especie.id),
+                    required_item=especie.required_item,
+                    mega_of=especie.mega_of,
                 )
             )
         especies.sort(key=lambda e: (-(e.usage or 0.0), e.name))

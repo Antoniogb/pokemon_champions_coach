@@ -1003,3 +1003,41 @@ def test_el_team_preview_con_un_rival_que_no_existe(cliente: TestClient) -> None
         },
     )
     assert r.status_code == 404
+
+
+def test_el_dex_dice_que_mega_va_con_que_base(cliente: TestClient) -> None:
+    """Es lo que la página necesita para decidir si enseña el botón de Mega.
+
+    Las dos cosas en la misma respuesta: de quién sale la Mega y con qué
+    piedra. Sin las dos no se puede saber que Garchomp con Garchompita
+    puede pasar a ser Mega Garchomp.
+    """
+    especies = {e["id"]: e for e in cliente.get("/api/dex").json()["species"]}
+    mega = especies.get("garchompmega")
+    assert mega is not None, "Mega Garchomp tendría que estar en el roster"
+    assert mega["mega_of"] == "garchomp"
+    assert mega["required_item"] == "garchompite"
+    assert especies["garchomp"]["mega_of"] is None, "la base no sale de nadie"
+
+
+def test_calcular_con_la_mega_no_la_vuelve_ilegal(cliente: TestClient) -> None:
+    """La página manda la Mega en vez de la base al pulsar el botón.
+
+    Con su habilidad, que es la de la Mega. Si eso saliera ilegal, pulsar
+    el botón pondría el hueco en rojo sin que el equipo haya cambiado.
+    """
+    miembro = {
+        "species": "garchompmega",
+        "item": "garchompite",
+        "ability": "sandforce",
+        "nature": "adamant",
+        "level": 50,
+        "moves": ["earthquake", "protect"],
+        "sp": {},
+    }
+    respuesta = cliente.post(
+        "/api/analyze-team",
+        json={"team": {"regulation": "M-D", "members": [miembro]}},
+    )
+    assert respuesta.status_code == 200
+    assert respuesta.json()["legality"]["violations"] == []

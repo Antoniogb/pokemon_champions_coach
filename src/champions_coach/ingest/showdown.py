@@ -273,6 +273,28 @@ def especies_legales(
     return frozenset(legales)
 
 
+def _mega_de(ident: str, pokedex: dict[str, Any]) -> str | None:
+    """De qué forma mega-evoluciona esta, si es que es una Mega.
+
+    Lo que la hace Mega es el `requiredItem`: sin piedra no hay Mega. La
+    base sale de `baseSpecies` —Mega Garchomp sale de Garchomp— salvo
+    cuando no sale de la forma por defecto, y entonces `battleOnly` dice de
+    cuál: Mega Floette sale de Floette-**Eterna**, no de Floette, y Mega
+    Tatsugiri-Caída de Tatsugiri-Caída.
+
+    Es el único sitio donde está este vínculo. El repo de datos guarda la
+    piedra de cada Mega (`requiredItem`) pero no su base, y el objeto dice
+    para quién es la piedra (`mega_stone_for`) con el nombre y en plural:
+    `Tatsugirinite` sirve para las tres Tatsugiri y así no se sabe cuál de
+    las tres Megas sale de cuál.
+    """
+    entrada = pokedex.get(ident, {})
+    if not entrada.get("requiredItem"):
+        return None
+    base = entrada.get("battleOnly") or entrada.get("baseSpecies")
+    return identificador(str(base)) if base else None
+
+
 def _base_de(ident: str, pokedex: dict[str, Any]) -> str | None:
     """El ID de la forma base, para los learnsets que se heredan."""
     nombre = pokedex.get(ident, {}).get("baseSpecies")
@@ -327,6 +349,10 @@ def aplicar(
     conocidas = frozenset(i for i in legales if i in resuelta.all_species)
 
     especies = {i: dict(resuelta.all_species[i]) for i in sorted(conocidas)}
+    for ident, entrada in especies.items():
+        base = _mega_de(ident, datos.pokedex)
+        if base in conocidas:
+            entrada["megaOf"] = base
     aprendidos = learnsets(datos, conocidas)
 
     # Los ficheros de un mod de Showdown son una capa encima de los datos

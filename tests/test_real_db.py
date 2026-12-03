@@ -58,6 +58,48 @@ def test_hay_megas(dex: SqliteDex) -> None:
     assert sum(1 for e in dex.all_species() if e.has_mega) > 10
 
 
+def test_cada_mega_sabe_de_quien_sale(dex: SqliteDex) -> None:
+    """Es lo que mira el boton de Mega: sin esto no sabe que ofrecer.
+
+    Se permite que alguna se quede sin base, porque hay Megas de formas
+    que Champions no deja llevar (Mega Meowstic-F sale de Meowstic-F, que
+    no esta en el roster). Lo que no se permite es que sea la mayoria.
+    """
+    megas = [e for e in dex.all_species() if e.has_mega]
+    con_base = [e for e in megas if e.mega_of]
+    assert len(con_base) > len(megas) - 5, f"{len(megas) - len(con_base)} Megas sin base"
+
+
+def test_la_base_de_una_mega_esta_en_el_roster(dex: SqliteDex) -> None:
+    """Si no estuviera, el boton saldria para algo que no se puede elegir."""
+    for especie in dex.all_species():
+        if especie.mega_of:
+            assert dex.knows_species(especie.mega_of), f"{especie.id} -> {especie.mega_of}"
+
+
+def test_una_mega_lleva_su_piedra(dex: SqliteDex) -> None:
+    """La otra mitad de la condicion del boton."""
+    garchomp = dex.get_species("garchompmega")
+    assert garchomp is not None
+    assert garchomp.mega_of == "garchomp"
+    assert garchomp.required_item == "garchompite"
+
+
+def test_una_mega_aprende_lo_mismo_que_su_base(dex: SqliteDex) -> None:
+    """De esto depende que calcular con la Mega no invente ilegalidades.
+
+    La pagina cambia la especie del hueco por la de su Mega para calcular.
+    Si los learnsets no coincidieran, un movimiento legal podria salir
+    ilegal al pulsar el boton, que es lo contrario de lo que se quiere.
+    """
+    distintos = [
+        e.id
+        for e in dex.all_species()
+        if e.mega_of and dex.learnset_of(e.id) != dex.learnset_of(e.mega_of)
+    ]
+    assert not distintos, f"estas Megas no aprenden lo de su base: {distintos[:5]}"
+
+
 # --- La tabla de tipos escrita a mano -------------------------------------
 
 

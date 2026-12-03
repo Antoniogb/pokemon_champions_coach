@@ -15,8 +15,9 @@ from champions_coach.ids import to_id
 from champions_coach.ingest.resolve import ResolvedRegulation
 from champions_coach.ingest.usage import UsageSnapshot
 
-SCHEMA_VERSION: Final = 3
-"""2: tablas de uso del meta (RF-08). 3: objetos ilegales, solo por el nombre."""
+SCHEMA_VERSION: Final = 4
+"""2: tablas de uso del meta (RF-08). 3: objetos ilegales, solo por el nombre.
+4: `species.mega_of`, de qué forma sale cada Mega."""
 
 SCHEMA: Final = """
 PRAGMA journal_mode = DELETE;
@@ -34,6 +35,7 @@ CREATE TABLE species (
     weight_kg     REAL,
     can_evolve    INTEGER NOT NULL DEFAULT 0,
     required_item TEXT,
+    mega_of       TEXT REFERENCES species(id),
     hp            INTEGER NOT NULL,
     atk           INTEGER NOT NULL,
     defense       INTEGER NOT NULL,
@@ -219,6 +221,7 @@ def _insert_species(conexion: sqlite3.Connection, resolved: ResolvedRegulation) 
                 else None,
                 1 if datos.get("canEvolve") else 0,
                 to_id(datos["requiredItem"]) if datos.get("requiredItem") else None,
+                datos.get("megaOf"),
                 *[_int(stats.get(clave)) for clave, _ in STAT_COLUMNS],
             )
         )
@@ -231,8 +234,8 @@ def _insert_species(conexion: sqlite3.Connection, resolved: ResolvedRegulation) 
 
     conexion.executemany(
         "INSERT INTO species (id, name, dex_number, form, weight_kg, can_evolve, "
-        "required_item, hp, atk, defense, spa, spd, spe) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "required_item, mega_of, hp, atk, defense, spa, spd, spe) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         filas,
     )
     conexion.executemany("INSERT INTO species_types VALUES (?, ?, ?)", tipos)

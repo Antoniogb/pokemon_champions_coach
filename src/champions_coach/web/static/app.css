@@ -784,3 +784,17 @@ main > * { min-width: 0; }
   .tabla-velocidad { display: block; overflow-x: auto; }
   .tabla-velocidad thead, .tabla-velocidad tbody { display: table; width: 100%; min-width: 28rem; }
 }
+
+/* El botón de Mega-evolución del editor. Apagado es un botón normal;
+   encendido se ve encendido, porque mientras lo esté los números de esa
+   pestaña son los de otra forma y eso no puede pasar desapercibido. */
+button.mega {
+  width: 100%;
+  text-align: left;
+}
+
+button.mega[aria-pressed="true"] {
+  background: rgba(167, 139, 250, 0.16);
+  border-color: #a78bfa;
+  color: #c4b5fd;
+}

@@ -362,6 +362,21 @@ async function pintaEditor() {
     alElegir: (v) => { miembro.item = v; refrescar(); },
   })));
 
+  const mega = megaPosible(miembro);
+  if (mega) {
+    const boton = el("button", "secundario mega", `Mega · ${mega.name}`);
+    boton.type = "button";
+    boton.setAttribute("aria-pressed", miembro.mega ? "true" : "false");
+    boton.title = "Calcula con las stats y los tipos de la Mega. El equipo "
+      + "y el paste siguen siendo la forma base, que es la que se registra.";
+    boton.addEventListener("click", () => { miembro.mega = !miembro.mega; refrescar(); });
+    campos.append(campo("Mega-evolución", boton));
+  } else if (miembro.mega) {
+    // Le han quitado la piedra o cambiado de especie: la Mega ya no puede
+    // ser, y dejar la marca puesta calcularía con otra cosa sin decirlo.
+    miembro.mega = false;
+  }
+
   const naturalezas = porUso(
     estado.dex.natures.map((n) => ({
       id: n.id,
@@ -522,6 +537,39 @@ function marcaInfractores(legalidad) {
   pintaHuecos();
 }
 
+/** La Mega a la que puede pasar este hueco, o `null`.
+ *
+ * Hacen falta las dos cosas: que la especie del hueco sea la base de una
+ * Mega y que lleve puesta justo su piedra. Garchompita en Garchomp sí;
+ * Garchompita en otro, no, y Garchomp sin piedra tampoco.
+ */
+function megaPosible(miembro) {
+  if (!miembro || !miembro.item) return null;
+  return estado.dex.species.find(
+    (e) => e.mega_of === miembro.species && e.required_item === miembro.item,
+  ) || null;
+}
+
+/** El equipo tal y como hay que calcularlo, con las Megas ya puestas.
+ *
+ * El hueco se queda en la forma base, que es la que se registra y la que
+ * sale en el paste; lo que cambia son los números con los que se calcula.
+ * La habilidad va con la forma —Mega Garchomp tiene Sand Force, no Rough
+ * Skin—, así que se cambia también o saldría como ilegal.
+ *
+ * Los movimientos no hace falta tocarlos: las 87 Megas aprenden
+ * exactamente lo mismo que su base, comprobado contra la BD.
+ */
+function conMega(miembro) {
+  const mega = miembro && miembro.mega ? megaPosible(miembro) : null;
+  if (!mega) return miembro;
+  return { ...miembro, species: mega.id, ability: mega.abilities[0] || miembro.ability };
+}
+
+function equipoParaCalculos() {
+  return estado.equipo.map(conMega);
+}
+
 async function analizar() {
   const destino = $("#resultado");
   if (!estado.equipo.length) {
@@ -533,7 +581,9 @@ async function analizar() {
     const r = await fetch("/api/analyze-team", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ team: { regulation: estado.dex.regulation, members: estado.equipo } }),
+      body: JSON.stringify({
+        team: { regulation: estado.dex.regulation, members: equipoParaCalculos() },
+      }),
     });
     if (!r.ok) {
       destino.replaceChildren(el("p", "error", "El equipo todavía no es analizable."));
@@ -1145,7 +1195,7 @@ async function calculaDano(miembro, rival) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        member: miembro,
+        member: conMega(miembro),
         rival,
         rival_set: estado.dano.rivalSet,
         field: {
@@ -1457,7 +1507,7 @@ async function calculaContraElMeta(miembro, opciones) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        member: miembro,
+        member: conMega(miembro),
         direction: direccion,
         move: movimiento,
         rivals: o.rivales,
@@ -1620,7 +1670,7 @@ async function pideVelocidades(rivales) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        team: { regulation: estado.dex.regulation, members: estado.equipo },
+        team: { regulation: estado.dex.regulation, members: equipoParaCalculos() },
         rivals: rivales,
         top: estado.velocidad.top,
         stage: estado.velocidad.stage,
@@ -2036,7 +2086,7 @@ async function pidePreview() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        team: { regulation: estado.dex.regulation, members: estado.equipo },
+        team: { regulation: estado.dex.regulation, members: equipoParaCalculos() },
         rivals: estado.preview.rivales,
       }),
     });
@@ -2367,7 +2417,7 @@ async function pideGuia() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        team: { regulation: estado.dex.regulation, members: estado.equipo },
+        team: { regulation: estado.dex.regulation, members: equipoParaCalculos() },
       }),
     });
     return r.ok ? await r.json() : null;
