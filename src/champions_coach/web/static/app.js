@@ -629,6 +629,16 @@ function avisaDeServidorViejo(faltan) {
   document.querySelector("main").prepend(aviso);
 }
 
+// Smogon publica el uso por formato, y el formato lleva dentro la
+// regulación: `gen9championsvgc2026regmd`. De ahí se saca de qué regulación
+// son las estadísticas, para poder decirlo cuando no son las de la activa.
+function regulacionDelUso(formato) {
+  const trozo = /reg([a-z0-9]+)$/.exec(String(formato || ""));
+  if (!trozo) return "";
+  const id = trozo[1].toUpperCase();
+  return id.length === 2 ? `${id[0]}-${id[1]}` : id;
+}
+
 function enEspanol(iso) {
   if (!iso) return "?";
   const [ano, mes, dia] = String(iso).split("-");
@@ -651,8 +661,16 @@ async function arrancar() {
   for (const especie of estado.dex.species) estado.porId.set(especie.id, especie);
 
   const salud = await (await fetch("/api/health")).json();
+  // Las estadísticas van un mes por detrás y, al estrenar regulación, una
+  // regulación entera por detrás: Smogon no publica el primer mes de M-D
+  // hasta que M-D lleva un mes. Mientras tanto son las de M-C, de otro
+  // roster, y eso cambia cuánto se puede fiar uno de ellas.
+  const usoDe = regulacionDelUso(salud.usage && salud.usage.format);
+  const otraRegulacion =
+    usoDe && usoDe.toLowerCase() !== String(salud.regulation).toLowerCase();
   const uso = salud.has_usage
-    ? `${salud.usage.month} · ${Number(salud.usage.battles).toLocaleString("es")} combates`
+    ? `${salud.usage.month}${otraRegulacion ? ` de ${usoDe}` : ""} · ` +
+      `${Number(salud.usage.battles).toLocaleString("es")} combates`
     : "sin estadísticas de uso";
   const linea = $("#estado");
   linea.textContent =

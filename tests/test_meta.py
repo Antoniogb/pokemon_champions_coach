@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import sqlite3
+import urllib.error
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from champions_coach.ingest import usage
+from champions_coach.ingest.sources import SourceError
 from champions_coach.ingest.usage import months_back, parse_chaos
 from champions_coach.memdex import MemoryDex
 from champions_coach.meta import FRINGE_MAX, LOCKED_MIN, MetaStats, Tier, classify
@@ -380,3 +384,45 @@ def test_sin_umbral_un_reparto_que_falta_si_es_inexistente(bd_con_uso: Path) -> 
         informe = meta_report(equipo(miembro), DEX, stats)
     reparto = next(f for f in informe.members[0].fits if f.kind == "spread")
     assert reparto.unseen
+
+
+# --- Qué formato de estadísticas se pide ----------------------------------
+
+
+def _chaos_404(url: str) -> Any:
+    raise urllib.error.HTTPError(url, 404, "Not Found", None, None)  # type: ignore[arg-type]
+
+
+def test_cae_al_formato_anterior_mientras_el_nuevo_no_existe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M-D acaba de empezar: Smogon publica por meses y aún no tiene el suyo.
+
+    Sin esto habría que elegir entre quedarse en M-C para siempre o quedarse
+    sin estadísticas, que es quedarse sin amenazas, sin candidatos y sin sets.
+    """
+    pedidas: list[str] = []
+
+    def falso(url: str) -> Any:
+        pedidas.append(url)
+        if "regmd" in url:
+            return _chaos_404(url)
+        return CHAOS
+
+    monkeypatch.setattr(usage, "_get_json", falso)
+    snapshot = usage.fetch_latest_chain(
+        ["gen9championsvgc2026regmd", "gen9championsvgc2026regmc"],
+        today=date(2026, 12, 3),
+        max_back=2,
+    )
+
+    assert snapshot.format_id == "gen9championsvgc2026regmc"
+    assert any("regmd" in u for u in pedidas), "la nueva se prueba primero"
+
+
+def test_si_no_hay_de_ningun_formato_se_dice_cuales(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(usage, "_get_json", _chaos_404)
+    with pytest.raises(SourceError, match="ninguno de los formatos"):
+        usage.fetch_latest_chain(["unoquenoexiste", "otroquetampoco"], max_back=1)

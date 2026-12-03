@@ -20,6 +20,7 @@ from champions_coach.ingest.showdown import (
     aplicar,
     banlist,
     especies_legales,
+    formato_de_uso,
     learnsets,
 )
 from champions_coach.ingest.sources import SourceError
@@ -254,3 +255,22 @@ def test_una_especie_que_el_master_no_conoce_no_entra(datos: DatosShowdown) -> N
     sin_garchomp = {k: v for k, v in resuelta.all_species.items() if k != "garchomp"}
     nueva = aplicar(replace(resuelta, all_species=sin_garchomp), datos, "m-d", minimo=1)
     assert "garchomp" not in nueva.species
+
+
+# --- El formato de las estadísticas ---------------------------------------
+
+
+def test_el_formato_de_uso_sale_del_nombre_de_verdad(datos: DatosShowdown) -> None:
+    """`[Gen 9 Champions] VGC 2026 Reg M-D` → `gen9championsvgc2026regmd`.
+
+    Es el ID con el que Smogon publica el uso. Se saca del nombre en vez de
+    componerlo a mano para no llevar el año de la temporada escrito en el
+    código, que es lo que se queda viejo sin que nadie se entere.
+    """
+    assert formato_de_uso(datos, "m-d") == "gen9championsvgc2026regmd"
+    assert formato_de_uso(datos, "m-c") == "gen9championsvgc2026regmc"
+
+
+def test_sin_formato_no_hay_id_de_uso(datos: DatosShowdown) -> None:
+    with pytest.raises(SourceError, match="no tiene formato VGC"):
+        formato_de_uso(datos, "m-z")

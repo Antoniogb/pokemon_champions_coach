@@ -12,9 +12,11 @@ import pytest
 from champions_coach.config import Config
 from champions_coach.ingest.build import BuildError, build_database
 from champions_coach.ingest.checks import Thresholds, run_checks
-from champions_coach.ingest.pull import PullError, pull, snapshot_path
+from champions_coach.ingest.pull import PullError, _formatos_de_uso, pull, snapshot_path
 from champions_coach.ingest.resolve import ResolveError, load_chain, resolve_regulation
+from champions_coach.ingest.showdown import DatosShowdown
 from champions_coach.ingest.sources import LocalSource, SourceError
+from champions_coach.ingest.usage import DEFAULT_FORMAT
 
 # --- Repositorio de mentira ----------------------------------------------
 
@@ -442,3 +444,47 @@ def test_si_no_hay_de_donde_tirar_el_pull_falla(tmp_path: Path) -> None:
 
     with pytest.raises(PullError):
         pull(config, fuente, thresholds=FLOJOS)
+
+
+# --- La cadena de formatos de estadísticas --------------------------------
+
+FORMATOS_FALSOS = (
+    'export const Formats: FormatList = [\n'
+    '\t{\n\t\tname: "[Gen 9 Champions] VGC 2026 Reg R3",\n'
+    "\t\tmod: 'champions',\n\t},\n"
+    '\t{\n\t\tname: "[Gen 9 Champions] VGC 2026 Reg R2",\n'
+    "\t\tmod: 'champions',\n\t},\n];\n"
+)
+
+
+def _datos_falsos() -> DatosShowdown:
+    return DatosShowdown(formats_data="", learnsets="", pokedex={}, formats=FORMATOS_FALSOS)
+
+
+def test_los_formatos_de_uso_van_de_la_activa_hacia_atras(tmp_path: Path) -> None:
+    """Primero el de la regulación activa; detrás, la cadena de `previous`.
+
+    El de delante es el que se quiere. Los de detrás son para los días en
+    que Smogon todavía no ha publicado ningún mes del nuevo.
+    """
+    _regulacion_toml(tmp_path / "regulations", "r3", "r3", "r2")
+    (tmp_path / "regulations" / "r2.toml").write_text(
+        'id = "r2"\nname = "Reg r2"\n', encoding="utf-8"
+    )
+    config = Config(regulation="r3", regulations_dir="regulations", root=tmp_path)
+
+    assert _formatos_de_uso(config, _datos_falsos()) == [
+        "gen9championsvgc2026regr3",
+        "gen9championsvgc2026regr2",
+    ]
+
+
+def test_un_formato_puesto_a_mano_manda(tmp_path: Path) -> None:
+    config = Config(regulation="r3", regulations_dir="regulations", root=tmp_path)
+    assert _formatos_de_uso(config, _datos_falsos(), "elquesea") == ["elquesea"]
+
+
+def test_sin_showdown_se_queda_el_de_siempre(tmp_path: Path) -> None:
+    """Modo offline o `roster_source = "deltas"`: no hay de dónde sacarlo."""
+    config = Config(regulation="r3", regulations_dir="regulations", root=tmp_path)
+    assert _formatos_de_uso(config, None) == [DEFAULT_FORMAT]

@@ -44,7 +44,7 @@ from champions_coach.ingest.usage import (
     DEFAULT_CUTOFF,
     DEFAULT_FORMAT,
     UsageSnapshot,
-    fetch_latest,
+    fetch_latest_chain,
 )
 from champions_coach.regulation import RegulationFileError, load_regulation
 
@@ -125,6 +125,41 @@ def _resolver(
             actual = anterior.lower()
     assert fallo is not None
     raise fallo
+
+
+def _formatos_de_uso(
+    config: Config,
+    datos: showdown.DatosShowdown | None,
+    pedido: str | None = None,
+) -> list[str]:
+    """Los formatos de estadísticas a probar, de la activa hacia atrás.
+
+    Smogon publica el uso por formato y por mes, y el formato lleva dentro
+    la regulación: `gen9championsvgc2026regmd`. Si eso se queda escrito a
+    mano en el código, el día que salgan las estadísticas de la regulación
+    nueva nadie se entera y la app sigue enseñando las de la vieja para
+    siempre. Así que se pregunta: la activa primero y, detrás, la cadena de
+    `previous`, para los días en que la nueva todavía no tiene mes
+    publicado.
+
+    Sin datos de Showdown —modo offline, o `roster_source = "deltas"`— no
+    hay de dónde sacar el nombre del formato y se queda el de siempre.
+    """
+    if pedido is not None:
+        return [pedido]
+    if datos is None:
+        return [DEFAULT_FORMAT]
+    formatos: list[str] = []
+    visitados: set[str] = set()
+    actual: str | None = config.regulation
+    while actual is not None and actual.lower() not in visitados:
+        visitados.add(actual.lower())
+        try:
+            formatos.append(showdown.formato_de_uso(datos, actual))
+        except SourceError:
+            break
+        actual = _anterior(config.regulations_path, actual)
+    return formatos or [DEFAULT_FORMAT]
 
 
 def _con_showdown(
@@ -288,7 +323,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="no descargar las estadísticas de uso de Smogon (RF-08)",
     )
-    parser.add_argument("--usage-format", default=DEFAULT_FORMAT)
+    parser.add_argument(
+        "--usage-format",
+        default=None,
+        help="formato de las estadísticas; por defecto, el de la regulación activa",
+    )
     parser.add_argument("--usage-cutoff", type=int, default=DEFAULT_CUTOFF)
     args = parser.parse_args(argv)
 
@@ -303,14 +342,28 @@ def main(argv: list[str] | None = None) -> int:
     origen: Source = LocalSource(args.offline) if args.offline else HttpSource()
     print(f"leyendo de {origen.describe()}")
 
+    datos_showdown: showdown.DatosShowdown | None = None
+    if config.roster_source == "showdown" and not args.offline:
+        print("descargando el roster de Showdown...")
+        try:
+            datos_showdown = showdown.descargar()
+        except SourceError as exc:
+            print(f"AVISO: no se ha podido bajar el roster de Showdown ({exc})")
+
     estadisticas: UsageSnapshot | None = None
     if not args.no_usage and not args.offline:
-        print("descargando estadísticas de uso de Smogon...")
+        formatos = _formatos_de_uso(config, datos_showdown, args.usage_format)
+        print(f"descargando estadísticas de uso de Smogon ({formatos[0]})...")
         try:
-            estadisticas = fetch_latest(args.usage_format, args.usage_cutoff)
+            estadisticas = fetch_latest_chain(formatos, args.usage_cutoff)
         except SourceError as exc:
             print(f"\npull ABORTADO: {exc}", file=sys.stderr)
             return 1
+        if estadisticas.format_id != formatos[0]:
+            print(
+                f"AVISO: Smogon todavía no publica {formatos[0]}; "
+                f"uso las de {estadisticas.format_id}, que son de otro roster"
+            )
     elif args.offline:
         print("modo offline: no se descargan estadísticas de uso")
 
@@ -321,6 +374,7 @@ def main(argv: list[str] | None = None) -> int:
             regulation_id=args.regulation,
             activate=not args.no_activate,
             usage=estadisticas,
+            datos_showdown=datos_showdown,
         )
     except PullError as exc:
         print(f"\npull ABORTADO:\n{exc}", file=sys.stderr)

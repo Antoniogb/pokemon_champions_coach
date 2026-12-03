@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any, Final
@@ -149,6 +150,36 @@ def fetch_latest(
     raise SourceError(
         f"no hay estadísticas de {format_id} con corte {cutoff} en los últimos "
         f"{max_back} meses (probados: {', '.join(intentos)})"
+    )
+
+
+def fetch_latest_chain(
+    format_ids: Sequence[str],
+    cutoff: int = DEFAULT_CUTOFF,
+    *,
+    today: date | None = None,
+    max_back: int = MAX_MONTHS_BACK,
+) -> UsageSnapshot:
+    """Lo más reciente del primer formato que tenga algo publicado.
+
+    Los formatos vienen de la regulación activa hacia atrás. Cuando una
+    regulación acaba de empezar, Smogon todavía no ha publicado nada suyo
+    —publica por meses, a principios del siguiente— y lo único que hay son
+    las de la anterior. Son peores, porque el roster ha cambiado, pero son
+    las que hay: mejor eso que quedarse sin estadísticas, que es quedarse
+    sin amenazas, sin candidatos y sin sets.
+
+    Quien llame a esto mira luego `snapshot.format_id` para saber si le han
+    dado el formato que pedía o uno de más atrás, y decirlo.
+    """
+    fallos: list[str] = []
+    for format_id in format_ids:
+        try:
+            return fetch_latest(format_id, cutoff, today=today, max_back=max_back)
+        except SourceError as exc:
+            fallos.append(str(exc))
+    raise SourceError(
+        "no hay estadísticas de ninguno de los formatos probados: " + " | ".join(fallos)
     )
 
 

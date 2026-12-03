@@ -58,6 +58,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
+from champions_coach.ids import to_id
 from champions_coach.ingest.resolve import ResolvedRegulation
 from champions_coach.ingest.sources import TIMEOUT, USER_AGENT, SourceError
 
@@ -180,16 +181,16 @@ def _solo_en_combate(entrada: dict[str, Any]) -> bool:
     return bool(entrada.get("battleOnly")) and not entrada.get("requiredItem")
 
 
-def _formato(datos: DatosShowdown, regulacion_id: str) -> str:
-    """El bloque del formato VGC de esa regulación, tal cual.
+def _formato(datos: DatosShowdown, regulacion_id: str) -> tuple[str, str]:
+    """El formato VGC de esa regulación: su nombre y su bloque, tal cual.
 
     Se busca el nombre exacto y sin el sufijo `(Bo3)`, que es el mismo
     formato a tres combates y repite la banlist.
     """
     patron = (
-        r'\{\n\t\tname: "\[Gen 9 Champions\] VGC \d+ Reg '
+        r'\{\n\t\tname: "(\[Gen 9 Champions\] VGC \d+ Reg '
         + re.escape(regulacion_id.upper())
-        + r'",\n(.*?)^\t\},$'
+        + r')",\n(.*?)^\t\},$'
     )
     encontrado = re.search(patron, datos.formats, re.S | re.M)
     if encontrado is None:
@@ -197,7 +198,22 @@ def _formato(datos: DatosShowdown, regulacion_id: str) -> str:
             f"Showdown no tiene formato VGC para {regulacion_id.upper()} en {FORMATS_URL}: "
             "o la regulación es demasiado nueva, o demasiado vieja y la han retirado"
         )
-    return encontrado.group(1)
+    return encontrado.group(1), encontrado.group(2)
+
+
+def formato_de_uso(datos: DatosShowdown, regulacion_id: str) -> str:
+    """El ID del formato en Showdown, que es con el que Smogon publica el uso.
+
+    `[Gen 9 Champions] VGC 2026 Reg M-D` → `gen9championsvgc2026regmd`, que
+    es lo que va en la URL de las estadísticas (RF-08).
+
+    Se saca del nombre de verdad en vez de componerlo a mano para no tener
+    el año de la temporada escrito en el código: ese es justo el detalle que
+    se queda viejo sin que nadie se entere hasta que las estadísticas dejan
+    de cuadrar.
+    """
+    nombre, _ = _formato(datos, regulacion_id)
+    return to_id(nombre)
 
 
 def banlist(datos: DatosShowdown, regulacion_id: str) -> frozenset[str]:
@@ -207,7 +223,7 @@ def banlist(datos: DatosShowdown, regulacion_id: str) -> frozenset[str]:
     quien se queda con los suyos. Un formato sin `banlist` —como M-D— da el
     conjunto vacío, que es un resultado perfectamente bueno.
     """
-    cuerpo = _formato(datos, regulacion_id)
+    _, cuerpo = _formato(datos, regulacion_id)
     lista = re.search(r"^\t\tbanlist: \[(.*?)\],?$", cuerpo, re.S | re.M)
     if lista is None:
         return frozenset()
