@@ -486,6 +486,21 @@ dialog textarea {
 .dano-cabecera .como-campo { width: auto; min-width: 11rem; }
 .dano-mandos { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-left: auto; }
 .dano-mandos select { font-size: 0.8rem; padding: 0.25rem 0.4rem; }
+.grupo-mandos { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+/* Tú a la izquierda y el rival a la derecha, como las dos columnas de
+   números de abajo. Solo en el panel de daño: la misma clase la usan la
+   barra de velocidades y la del team preview, que no van por lados. */
+.dano-mandos.por-lados {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1.2rem; align-items: center;
+}
+.dano-mandos.por-lados > .grupo-mandos:first-child { grid-column: 1 / -1; }
+.grupo-mandos .quien {
+  font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--suave); white-space: nowrap;
+}
+/* Lo que está puesto se ve sin abrirlo: si no, un "+2 Ataque" olvidado
+   cambia todos los números y la barra sigue pareciendo vacía. */
+.dano-mandos .puesto { border-color: var(--acento); color: var(--acento); }
 .interruptor {
   display: inline-flex; align-items: center; gap: 0.3rem;
   font-size: 0.8rem; color: var(--suave); cursor: pointer;
@@ -508,6 +523,9 @@ dialog textarea {
 
 /* Los mandos del daño en su propia línea: apretados a la derecha del título
    se apilaban y quedaban ilegibles. */
+.numero-hueco { color: var(--suave); font-size: 0.75rem; text-transform: uppercase;
+  letter-spacing: 0.06em; }
+
 .dano-cabecera { align-items: baseline; }
 .dano-mandos { margin-left: 0; width: 100%; padding-top: 0.2rem; }
 .dano-mandos select { min-width: 9rem; max-width: 12rem; flex: 0 0 auto; }
@@ -775,7 +793,14 @@ dialog textarea {
   /* Cuatro desplegables en el panel de daño, de uno en uno, se comían un
      tercio de la pantalla antes de enseñar un solo número. De dos en dos
      caben, y el resto del panel sube. */
-  .dano-mandos select { flex: 1 1 calc(50% - 0.25rem); min-width: 0; max-width: none; }
+  .dano-mandos { gap: 0.4rem; }
+  .dano-mandos.por-lados { grid-template-columns: 1fr; }
+  .grupo-mandos { width: 100%; }
+  .grupo-mandos .quien { flex: 0 0 3.2rem; }
+  /* El `min-width` es lo que empuja los interruptores a su propia línea: sin
+     él los dos desplegables de la mesa se repartían lo que sobraba y se
+     quedaban en "sin", que no dice nada. */
+  .dano-mandos select { flex: 1 1 0; min-width: 6.5rem; max-width: none; }
 }
 
 /* Y esto es lo que hacía que nada de lo anterior sirviera del todo. `main`

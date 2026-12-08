@@ -155,7 +155,7 @@ def test_quitar_proteccion_rompe_un_rol(
     informe2 = check_change(
         apply_change(equipo, cambio, dex), cambio_total, dex, stats, reg, top=10
     )
-    assert any("Proteccion" in b for b in informe2.broken), informe2.broken
+    assert any("Protección" in b for b in informe2.broken), informe2.broken
     assert sin_ninguna.members[1].moves.count("protect") == 0
 
 

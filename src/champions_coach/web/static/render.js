@@ -12,6 +12,19 @@ function nodo(tag, clase, texto) {
   return e;
 }
 
+/**
+ * El nombre de una especie, o su id si no se conoce.
+ *
+ * El informe viaja con ids (`incineroar`) porque es lo que el núcleo usa
+ * para identificar, pero en pantalla queda como un volcado de base de datos.
+ * El nombre sale del mismo dex que ya tiene la página; si faltara, se
+ * enseña el id, que es feo pero cierto.
+ */
+function nombreDe(id) {
+  const especie = typeof estado !== "undefined" && estado.porId.get(id);
+  return especie ? especie.name : id;
+}
+
 function bloque(titulo) {
   const seccion = nodo("div", "bloque");
   seccion.append(nodo("h2", null, titulo));
@@ -67,7 +80,7 @@ function pintaTipos(informe) {
       titulo.append(nodo("span", cuadruples.length ? "etiqueta x4" : "etiqueta alta",
         cuadruples.length ? `x4 · ${w.members.length}` : `${w.members.length} miembros`));
       tarjeta.append(titulo);
-      tarjeta.append(nodo("div", "nota", w.members.map((m) => m.species).join(", ")));
+      tarjeta.append(nodo("div", "nota", w.members.map((m) => nombreDe(m.species)).join(", ")));
       rejilla.append(tarjeta);
     }
     seccion.append(rejilla);
@@ -93,7 +106,7 @@ function pintaRoles(informe) {
       const li = nodo("li");
       li.append(nodo("span", "etiqueta bueno", "ok"));
       li.append(document.createTextNode(
-        ` ${c.name_es}: ${c.members.map((m) => m.species).join(", ")}`));
+        ` ${c.name_es}: ${c.members.map((m) => nombreDe(m.species)).join(", ")}`));
       ul.append(li);
     }
     seccion.append(ul);
@@ -114,7 +127,7 @@ function pintaMeta(informe, team) {
   if (informe.source) seccion.append(nodo("p", "detalle", informe.source));
   const ul = nodo("ul");
   for (const encaje of informe.members) {
-    const nombre = team.members[encaje.member].species;
+    const nombre = nombreDe(team.members[encaje.member].species);
     const li = nodo("li");
     if (encaje.usage === null) {
       li.append(document.createTextNode(`${nombre}: no aparece en las estadísticas`));

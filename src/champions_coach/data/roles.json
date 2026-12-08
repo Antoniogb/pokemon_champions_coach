@@ -26,7 +26,7 @@
     },
     "speed_control": {
       "name_es": "Control de velocidad",
-      "description": "Decide quien se mueve antes, subiendo lo tuyo o bajando lo suyo.",
+      "description": "Decide quién se mueve antes, subiendo lo tuyo o bajando lo suyo.",
       "moves": [
         "tailwind",
         "trickroom",
@@ -42,8 +42,8 @@
       "items": []
     },
     "redirection": {
-      "name_es": "Redireccion",
-      "description": "Atrae los ataques del rival para proteger al companero.",
+      "name_es": "Redirección",
+      "description": "Atrae los ataques del rival para proteger al compañero.",
       "moves": [
         "followme",
         "ragepowder"
@@ -54,7 +54,7 @@
       "items": []
     },
     "intimidate": {
-      "name_es": "Intimidacion",
+      "name_es": "Intimidación",
       "description": "Baja el Ataque de los dos rivales al entrar.",
       "moves": [],
       "abilities": [
@@ -97,7 +97,7 @@
       "items": []
     },
     "protection": {
-      "name_es": "Proteccion",
+      "name_es": "Protección",
       "description": "Se protege un turno. En dobles es casi obligatorio.",
       "moves": [
         "protect",
@@ -111,7 +111,7 @@
     },
     "support": {
       "name_es": "Apoyo",
-      "description": "Pantallas, curas y refuerzos para el companero.",
+      "description": "Pantallas, curas y refuerzos para el compañero.",
       "moves": [
         "helpinghand",
         "reflect",

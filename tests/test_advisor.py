@@ -216,8 +216,13 @@ def test_una_especie_legal_que_nadie_juega(datos: tuple[SqliteDex, MetaStats]) -
 
 
 def test_el_resultado_dice_de_donde_sale(datos: tuple[SqliteDex, MetaStats]) -> None:
+    """El formato va escrito como lo dice la gente, no con su id crudo.
+
+    Sigue siendo trazable: `meta.formato_legible` es reversible y
+    `MetaStats.info()` guarda el id tal cual para quien lo necesite.
+    """
     dex, stats = datos
-    assert "gen9champions" in get_set_options(dex, stats, "Garchomp").source
+    assert "VGC 2026 Reg M-C" in get_set_options(dex, stats, "Garchomp").source
 
 
 # --- RF-14 get_teammate_affinity ------------------------------------------

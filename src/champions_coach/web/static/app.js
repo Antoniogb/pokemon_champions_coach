@@ -107,34 +107,57 @@ function hayInicioLento(miembro, rivalId) {
 }
 
 /**
- * El desplegable de subidas de un lado.
+ * Marca un mando que está puesto.
  *
- * Cada opción lleva delante de quién es, porque un "−1 Ataque" suelto en
- * la barra no dice a cuál de los dos Pokémon le han bajado el ataque.
+ * Seis desplegables grises con "sin algo" escrito se leen como ruido, y un
+ * "+2 Ataque" que se quedó de hace dos cálculos cambia todos los números sin
+ * que se note. Así lo que no está por defecto se ve de un vistazo.
  */
+function marca(control, puesto) {
+  if (puesto) control.classList.add("puesto");
+  return control;
+}
+
+/**
+ * Un grupo de mandos con su dueño delante.
+ *
+ * La barra plana no decía de quién era cada desplegable hasta que lo abrías:
+ * seis cajas iguales, todas con "sin algo". En tres grupos —la mesa, tú, el
+ * rival— el dueño se lee sin tocar nada, y las opciones de dentro se quedan
+ * cortas en vez de repetir "Tú:" trece veces.
+ */
+function grupoMandos(etiqueta, controles) {
+  const caja = el("div", "grupo-mandos");
+  caja.append(el("span", "quien", etiqueta));
+  for (const control of controles) if (control) caja.append(control);
+  return caja;
+}
+
+/** El estado de un lado. De quién es lo dice su grupo. */
 function selectorEstado(quien) {
-  const mio = quien === "mio";
-  const campo = mio ? "status" : "rivalStatus";
-  const etiqueta = mio ? "Tú" : "Rival";
-  const opciones = ESTADOS.map((o) => ({ id: o.id, name: `${etiqueta}: ${o.name}` }));
-  return selector(
-    opciones,
-    estado.dano[campo],
-    (v) => { estado.dano[campo] = v; refrescar(); },
-    mio ? "sin estado tuyo" : "sin estado del rival",
+  const campo_ = quien === "mio" ? "status" : "rivalStatus";
+  return marca(
+    selector(
+      ESTADOS,
+      estado.dano[campo_],
+      (v) => { estado.dano[campo_] = v; refrescar(); },
+      "sin estado",
+    ),
+    !!estado.dano[campo_],
   );
 }
 
+/** Las subidas de un lado. */
 function selectorSubidas(quien) {
-  const mio = quien === "mio";
-  const campo = mio ? "boosts" : "rivalBoosts";
-  const etiqueta = mio ? "Tú" : "Rival";
-  const opciones = SUBIDAS.map((o) => ({ id: o.id, name: `${etiqueta}: ${o.name}` }));
-  return selector(
-    opciones,
-    estado.dano[campo],
-    (v) => { estado.dano[campo] = v; refrescar(); },
-    mio ? "sin subidas tuyas" : "sin subidas del rival",
+  const campo_ = quien === "mio" ? "boosts" : "rivalBoosts";
+  return marca(
+    selector(
+      SUBIDAS,
+      estado.dano[campo_],
+      (v) => { estado.dano[campo_] = v; refrescar(); },
+      "sin subidas",
+    ),
+    !!estado.dano[campo_],
   );
 }
 
@@ -455,7 +478,10 @@ async function pintaEditor() {
   const mostrada = megaActiva || especie;
   panel.replaceChildren();
   const titulo = el("div", "titulo-editor");
-  titulo.append(el("h2", null, `Hueco ${estado.seleccion + 1}`));
+  // El nombre delante y el hueco detrás, en pequeño: "Hueco 3" no dice cuál
+  // de los seis estabas tocando, y el nombre sí.
+  titulo.append(el("h2", null, mostrada ? mostrada.name : miembro.species));
+  titulo.append(el("span", "numero-hueco", `hueco ${estado.seleccion + 1}`));
   if (mostrada) {
     const chapas = el("div", "chapas");
     mostrada.types.forEach((t, i) => chapas.append(chipTipo(t, mostrada.types_es[i])));
@@ -836,7 +862,10 @@ async function cargarPaste(texto) {
   }
   const crudos = datos.team.members.map((m) => ({ ...m, sp: { ...m.sp } }));
   estado.equipo = await normalizaMegas(crudos);
-  estado.seleccion = null;
+  // Abierto el primero, como al cargar un equipo guardado. Dejarlo en nada
+  // mandaba a la pestaña del editor un "elige un Pokémon" justo después de
+  // haber elegido seis.
+  estado.seleccion = estado.equipo.length ? 0 : null;
   guardaEquipo();
   // Si el paste traía Megas, el informe que acaba de contestar el servidor
   // es de otro equipo que este: se vuelve a pedir en vez de enseñar aquel.
@@ -846,6 +875,15 @@ async function cargarPaste(texto) {
   }
   pinta(datos);
   marcaInfractores(datos.legality);
+  // El informe ya está pintado con la respuesta que acabamos de recibir, pero
+  // los huecos y el editor no. Sin esto la pestaña del editor se queda con el
+  // "elige un Pokémon" que escribió `pintaPestanas` cuando aún no había
+  // ninguno, justo después de haber pegado seis. Se repinta a mano en vez de
+  // llamar a `refrescar()` para no pedir el mismo análisis dos veces.
+  pintaHuecos();
+  pintaPestanas();
+  if (estado.pestana === "editor") await pintaEditor();
+  if (estado.pestana === "dano") await pintaPanelDano();
   return true;
 }
 
@@ -1338,48 +1376,57 @@ function pintaDano(miembro) {
     ));
   }
 
-  const mandos = el("div", "dano-mandos");
-  mandos.append(selector(
-    [
-      { id: "none", name: "sin clima" },
-      { id: "sun", name: "Sol" },
-      { id: "rain", name: "Lluvia" },
-      { id: "sand", name: "Tormenta de arena" },
-      { id: "snow", name: "Nieve" },
-    ],
-    estado.dano.weather,
-    (v) => { estado.dano.weather = v || "none"; refrescar(); },
-  ));
-  mandos.append(selector(
-    [
-      { id: "none", name: "sin pantalla" },
-      { id: "reflect", name: "Reflejo" },
-      { id: "lightscreen", name: "Pantalla Luz" },
-      { id: "auroraveil", name: "Velo Aurora" },
-    ],
-    estado.dano.screen,
-    (v) => { estado.dano.screen = v || "none"; refrescar(); },
-  ));
-  mandos.append(selectorSubidas("mio"));
-  mandos.append(selectorSubidas("suyo"));
-  mandos.append(selectorEstado("mio"));
-  mandos.append(selectorEstado("suyo"));
-  // Solo cuando hay alguien que la lleve: un interruptor que no hace nada
-  // en el 99 % de los cálculos es ruido en una barra ya llena.
-  if (hayInicioLento(miembro, rival)) {
-    mandos.append(interruptor("Inicio Lento", estado.dano.slowStart, (v) => {
+  const mandos = el("div", "dano-mandos por-lados");
+  const clima = marca(
+    selector(
+      [
+        { id: "none", name: "sin clima" },
+        { id: "sun", name: "Sol" },
+        { id: "rain", name: "Lluvia" },
+        { id: "sand", name: "Tormenta de arena" },
+        { id: "snow", name: "Nieve" },
+      ],
+      estado.dano.weather,
+      (v) => { estado.dano.weather = v || "none"; refrescar(); },
+    ),
+    estado.dano.weather !== "none",
+  );
+  const pantalla = marca(
+    selector(
+      [
+        { id: "none", name: "sin pantalla" },
+        { id: "reflect", name: "Reflejo" },
+        { id: "lightscreen", name: "Pantalla Luz" },
+        { id: "auroraveil", name: "Velo Aurora" },
+      ],
+      estado.dano.screen,
+      (v) => { estado.dano.screen = v || "none"; refrescar(); },
+    ),
+    estado.dano.screen !== "none",
+  );
+  // Inicio Lento solo cuando hay alguien que la lleve: un interruptor que no
+  // hace nada en el 99 % de los cálculos es ruido en una barra ya llena.
+  const lento = hayInicioLento(miembro, rival)
+    ? interruptor("Inicio Lento", estado.dano.slowStart, (v) => {
       estado.dano.slowStart = v;
       refrescar();
-    }));
-  }
-  mandos.append(interruptor("Crítico", estado.dano.critical, (v) => {
-    estado.dano.critical = v;
-    refrescar();
-  }));
-  mandos.append(interruptor("Dobles", estado.dano.doubles, (v) => {
-    estado.dano.doubles = v;
-    refrescar();
-  }));
+    })
+    : null;
+  mandos.append(grupoMandos("Mesa", [
+    clima,
+    pantalla,
+    interruptor("Dobles", estado.dano.doubles, (v) => {
+      estado.dano.doubles = v;
+      refrescar();
+    }),
+    interruptor("Crítico", estado.dano.critical, (v) => {
+      estado.dano.critical = v;
+      refrescar();
+    }),
+    lento,
+  ]));
+  mandos.append(grupoMandos("Tú", [selectorSubidas("mio"), selectorEstado("mio")]));
+  mandos.append(grupoMandos("Rival", [selectorSubidas("suyo"), selectorEstado("suyo")]));
   cabecera.append(mandos);
   caja.append(cabecera);
 

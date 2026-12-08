@@ -11,6 +11,7 @@ poder discutirlos.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Iterator
 from enum import StrEnum
@@ -83,6 +84,25 @@ class MetaEntry(BaseModel):
     raw_count: int = 0
 
 
+FORMATO: Final = re.compile(r"gen\d+championsvgc(\d{4})reg([a-z])([a-z])?")
+
+
+def formato_legible(format_id: str) -> str:
+    """`gen9championsvgc2026regmc` -> `VGC 2026 Reg M-C`.
+
+    El id crudo es trazable pero ilegible, y es lo primero que se lee del
+    informe. La traducción es reversible —no se pierde de dónde salen las
+    cifras— y si algún día el id deja de tener esta forma se devuelve tal
+    cual: más feo, pero nunca mentira.
+    """
+    encaje = FORMATO.fullmatch(format_id)
+    if not encaje:
+        return format_id
+    ano, primera, segunda = encaje.groups()
+    letras = primera.upper() + (f"-{segunda.upper()}" if segunda else "")
+    return f"VGC {ano} Reg {letras}"
+
+
 class MetaStats:
     """Lectura de las tablas de uso. Solo lectura, como el resto.
 
@@ -123,7 +143,7 @@ class MetaStats:
         if not datos:
             return "sin estadísticas de uso"
         return (
-            f"{datos.get('format', '?')} {datos.get('month', '?')}, "
+            f"{formato_legible(datos.get('format', '?'))} {datos.get('month', '?')}, "
             f"corte {datos.get('cutoff', '?')}, "
             f"{int(datos.get('battles', 0)):,} combates".replace(",", ".")
         )

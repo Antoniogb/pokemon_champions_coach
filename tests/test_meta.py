@@ -14,7 +14,14 @@ from champions_coach.ingest import usage
 from champions_coach.ingest.sources import SourceError
 from champions_coach.ingest.usage import months_back, parse_chaos
 from champions_coach.memdex import MemoryDex
-from champions_coach.meta import FRINGE_MAX, LOCKED_MIN, MetaStats, Tier, classify
+from champions_coach.meta import (
+    FRINGE_MAX,
+    LOCKED_MIN,
+    MetaStats,
+    Tier,
+    classify,
+    formato_legible,
+)
 from champions_coach.models import Move, PokemonSet, Species, StatTable, Team
 from champions_coach.reports.meta import meta_report
 from tests.test_ingest import construir
@@ -321,7 +328,9 @@ def test_el_informe_dice_de_donde_salen_las_cifras(bd_con_uso: Path) -> None:
     """RF-08: toda cifra tiene que ser trazable a un registro de la BD."""
     with MetaStats(bd_con_uso) as stats:
         informe = meta_report(equipo(PokemonSet(species="garchomp")), DEX, stats)
-    assert "gen9championsvgc2026regmc" in informe.source
+    # El formato, como lo dice la gente: la traducción es reversible y el id
+    # crudo sigue en `MetaStats.info()`, así que no se pierde la pista.
+    assert "VGC 2026 Reg M-C" in informe.source
     assert "2026-10" in informe.source
 
 
@@ -426,3 +435,17 @@ def test_si_no_hay_de_ningun_formato_se_dice_cuales(
     monkeypatch.setattr(usage, "_get_json", _chaos_404)
     with pytest.raises(SourceError, match="ninguno de los formatos"):
         usage.fetch_latest_chain(["unoquenoexiste", "otroquetampoco"], max_back=1)
+
+
+def test_el_formato_crudo_se_lee_como_lo_dice_la_gente() -> None:
+    """`gen9championsvgc2026regmc` es trazable pero ilegible, y es lo primero
+    que se lee del informe. La traducción es reversible: no se pierde de
+    dónde salen las cifras."""
+    assert formato_legible("gen9championsvgc2026regmc") == "VGC 2026 Reg M-C"
+    assert formato_legible("gen9championsvgc2026regh") == "VGC 2026 Reg H"
+
+
+def test_un_formato_con_otra_forma_se_deja_como_esta() -> None:
+    """Más feo, pero nunca mentira."""
+    assert formato_legible("gen9vgc2024regg") == "gen9vgc2024regg"
+    assert formato_legible("") == ""
