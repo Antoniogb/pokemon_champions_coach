@@ -785,6 +785,83 @@ main > * { min-width: 0; }
   .tabla-velocidad thead, .tabla-velocidad tbody { display: table; width: 100%; min-width: 28rem; }
 }
 
+/* --- Móvil en vertical ---------------------------------------------------
+   Lo de arriba ya arreglaba los desbordes y el tamaño de lo que se toca.
+   Lo que quedaba era el sitio: en un móvil de 375 px había que bajar 850 px
+   de cabecera, botonera y huecos antes de ver un solo dato, y las pestañas
+   —lo único que cambia de vista— quedaban enterradas ahí abajo. */
+@media (max-width: 640px) {
+  header { padding: 0.8rem 1rem 0.7rem; gap: 0.15rem 0.7rem; }
+  h1 { font-size: 1.1rem; }
+  .estado { font-size: 0.75rem; margin: 0.15rem 0 0; }
+  .actualizar { font-size: 0.78rem; padding: 0.35rem 0.6rem; }
+
+  /* `main` deja de ser rejilla: un hijo de rejilla no puede quedarse
+     pegado arriba, porque su sitio es su celda y la celda no da más de sí. */
+  main { display: block; padding: 0.8rem; }
+  main > * { margin-bottom: 1rem; }
+  main > *:last-child { margin-bottom: 0; }
+
+  .acciones { gap: 0.4rem; }
+  .acciones button { font-size: 0.82rem; padding: 0.45rem 0.7rem; }
+  #equipos { max-width: none; }
+
+  /* Seis huecos en dos filas en vez de tres: el equipo entero se ve de una. */
+  .huecos { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 0.45rem; }
+  .hueco { min-height: 94px; padding: 0.4rem 0.3rem 0.55rem; }
+  .hueco img { width: 46px; height: 46px; }
+  .hueco .nombre { font-size: 0.7rem; line-height: 1.25; }
+  .hueco .chapas { gap: 0.15rem; }
+  .hueco .tipo { font-size: 0.55rem; padding: 0.04rem 0.25rem; }
+
+  /* Las pestañas: una tira que rueda de lado y se queda arriba al bajar.
+     Antes eran dos filas a 850 px de la cabecera, así que para cambiar de
+     vista había que subir toda la página. */
+  .pestanas {
+    position: sticky; top: 0; z-index: 12;
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    margin: 0 -0.8rem 1rem; padding: 0 0.8rem;
+    background: var(--fondo);
+  }
+  .pestanas::-webkit-scrollbar { display: none; }
+  .pestana { flex: 0 0 auto; padding: 0.5rem 0.7rem; font-size: 0.84rem; }
+
+  .campos { gap: 0.55rem; }
+  .campo > span { font-size: 0.72rem; }
+  /* El desplegable del buscador pedía 330 px sí o sí; en una pantalla de
+     360 se salía por la derecha. Que se quede en lo que mida su campo. */
+  .combo-lista { min-width: 0; }
+
+  /* Las tablas del cruce de daño no caben por unos 50 px y se llevaban la
+     página entera de lado. Se aprietan, y si aun así no caben rueda la
+     tabla —el mismo apaño que ya tenían la del meta y la de velocidades—. */
+  .dano-bloque .tabla-dano { display: block; overflow-x: auto; }
+  .dano-bloque .tabla-dano tbody { display: table; width: 100%; }
+  .tabla-dano td { padding: 0.25rem 0.3rem; }
+  .tabla-dano td.suave { font-size: 0.72rem; }
+
+  /* La de velocidades rodaba de lado 135 px. Quitándole el porcentaje de uso
+     —la lista ya viene ordenada por lo que se juega— y dejando que el aviso
+     de empate parta de línea, cabe entera o casi. */
+  .tabla-velocidad thead, .tabla-velocidad tbody { min-width: 0; }
+  .tabla-velocidad td.uso { display: none; }
+  .tabla-velocidad td.empate { white-space: normal; font-size: 0.68rem; }
+  .tabla-velocidad td.suave { font-size: 0.7rem; }
+  .tabla-velocidad img.mini { width: 24px; height: 24px; margin-right: 0.3rem; }
+
+  /* Once columnas de stats no caben ni tienen por qué: en el móvil se eligen
+     por nombre, tipo y uso, y el resto se mira en el editor. */
+  .selector .movil-no { display: none; }
+  .selector td.desc { max-width: 14rem; }
+  /* Y con las tres que quedan todavía sobraban 50 px: el sprite, el nombre
+     sin partir y las dos chapas de tipo en la misma línea. */
+  .selector table { font-size: 0.8rem; }
+  .selector tbody td { padding: 0.3rem 0.4rem; }
+  .selector tbody td:first-child { white-space: normal; }
+  .selector img.mini { width: 26px; height: 26px; margin-right: 0.3rem; }
+  .selector .chapas { flex-wrap: wrap; }
+}
+
 /* El botón de Mega-evolución del editor. Apagado es un botón normal;
    encendido se ve encendido, porque mientras lo esté los números de esa
    pestaña son los de otra forma y eso no puede pasar desapercibido. */

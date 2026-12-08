@@ -1099,12 +1099,14 @@ function abreSelectorEspecie(valor, alElegir) {
       tdTipos.append(chapas);
 
       const total = STATS.reduce((a, s) => a + e.base_stats[s], 0);
+      // `movil-no`: lo que se esconde en una pantalla estrecha. Elegir por
+      // nombre, tipo y uso cabe; once columnas de stats, no.
       return [
         tdNombre,
         tdTipos,
-        celda((e.ability_names || e.abilities).join(", "), "suave"),
-        ...STATS.map((s) => celda(e.base_stats[s], "num")),
-        celda(total, "num fuerte"),
+        celda((e.ability_names || e.abilities).join(", "), "suave movil-no"),
+        ...STATS.map((s) => celda(e.base_stats[s], "num movil-no")),
+        celda(total, "num fuerte movil-no"),
         celda(porcentaje(e.usage), "num suave"),
       ];
     },
@@ -1115,9 +1117,9 @@ function abreSelectorEspecie(valor, alElegir) {
     columnas: [
       { titulo: "Nombre" },
       { titulo: "Tipos" },
-      { titulo: "Habilidades" },
-      ...STATS.map((s) => ({ titulo: STATS_ES[s], clase: "num" })),
-      { titulo: "Total", clase: "num" },
+      { titulo: "Habilidades", clase: "movil-no" },
+      ...STATS.map((s) => ({ titulo: STATS_ES[s], clase: "num movil-no" })),
+      { titulo: "Total", clase: "num movil-no" },
       { titulo: "Uso", clase: "num" },
     ],
     filas,
@@ -1148,10 +1150,10 @@ function abreSelectorMovimiento(movimientos, valor, alElegir) {
         tdTipo,
         // Potencia 0 en un movimiento de estado no es "pega 0": es que no pega.
         celda(m.power || "—", "num"),
-        celda(m.accuracy === null ? "—" : `${m.accuracy} %`, "num"),
-        celda(m.pp === null ? "—" : m.pp, "num"),
-        celda(m.target_es, "suave"),
-        celda(m.short_desc, "suave desc"),
+        celda(m.accuracy === null ? "—" : `${m.accuracy} %`, "num movil-no"),
+        celda(m.pp === null ? "—" : m.pp, "num movil-no"),
+        celda(m.target_es, "suave movil-no"),
+        celda(m.short_desc, "suave desc movil-no"),
         celda(porcentaje(m.usage), "num suave"),
       ];
     },
@@ -1164,10 +1166,10 @@ function abreSelectorMovimiento(movimientos, valor, alElegir) {
       { titulo: "Cat." },
       { titulo: "Tipo" },
       { titulo: "Pot.", clase: "num" },
-      { titulo: "Prec.", clase: "num" },
-      { titulo: "PP", clase: "num" },
-      { titulo: "Objetivo" },
-      { titulo: "Qué hace" },
+      { titulo: "Prec.", clase: "num movil-no" },
+      { titulo: "PP", clase: "num movil-no" },
+      { titulo: "Objetivo", clase: "movil-no" },
+      { titulo: "Qué hace", clase: "movil-no" },
       { titulo: "Uso", clase: "num" },
     ],
     filas,
