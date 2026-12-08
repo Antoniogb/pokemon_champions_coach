@@ -68,6 +68,18 @@ class ResolvedRegulation:
     configurada no se puede enseñar como si viniera.
     """
 
+    banned_items: frozenset[str] = frozenset()
+    """Los objetos que la regulación prohíbe, si se sabe cuáles.
+
+    Vacío puede querer decir dos cosas, y por eso hace falta
+    `item_rules_source` al lado: "no prohíbe ninguno" (M-D) y "no se ha
+    mirado". La diferencia es justo lo que el informe de legalidad tiene que
+    contar, así que no puede quedarse en un conjunto vacío a secas.
+    """
+
+    item_rules_source: str = ""
+    """De dónde salió `banned_items`. Vacío = de ningún sitio, no se sabe."""
+
     all_items: dict[str, Any] = field(default_factory=dict)
     """TODOS los objetos del master, legales o no.
 

@@ -184,6 +184,70 @@ def test_objeto_prohibido() -> None:
     assert "item_banned" in informe.codes()
 
 
+# --- Los objetos prohibidos vienen de los datos, como el roster ----------
+#
+# M-C prohíbe doce objetos (Chaleco Asalto, las Elección, Chaleco Fuerza...)
+# y M-D no prohíbe ninguno. Eso lo sabe la fuente de la que se construyó la
+# BD, no el TOML de la regulación, que los lleva los dos vacíos.
+
+SIN_TOML = Regulation(
+    id="TEST",
+    name="Regulación sin lista de objetos escrita a mano",
+    species=SpeciesPolicy(mode="banned", loaded=True, entries=frozenset()),
+    items=ItemPolicy(loaded=False),
+)
+
+
+def _dex_con(prohibidos: frozenset[str] | None) -> MemoryDex:
+    return MemoryDex(
+        species=[especie("garchomp")],
+        learnsets={"garchomp": {"protect"}},
+        banned_items=prohibidos,
+    )
+
+
+def test_objeto_prohibido_segun_los_datos() -> None:
+    miembro = PokemonSet(species="garchomp", item="assaultvest", moves=("protect",))
+    informe = validate_team(
+        Team(regulation="TEST", members=(miembro,)),
+        SIN_TOML,
+        dex=_dex_con(frozenset({"assaultvest"})),
+    )
+    assert "item_banned" in informe.codes()
+
+
+def test_que_no_prohiba_ninguno_es_una_respuesta() -> None:
+    """Vacío no es "no lo he mirado": M-D no prohíbe objetos y punto.
+
+    Era el aviso que salía en todos los informes diciendo que los objetos no
+    se habían comprobado, cuando la banlist de M-D está vacía.
+    """
+    miembro = PokemonSet(species="garchomp", item="assaultvest", moves=("protect",))
+    informe = validate_team(
+        Team(regulation="TEST", members=(miembro,)), SIN_TOML, dex=_dex_con(frozenset())
+    )
+    assert informe.violations == ()
+    assert not any("lista de objetos" in m for m in informe.unchecked)
+
+
+def test_sin_saber_que_prohibe_sigue_siendo_un_hueco() -> None:
+    """Una BD vieja no sabe nada de objetos, y eso sí hay que decirlo."""
+    miembro = PokemonSet(species="garchomp", item="assaultvest", moves=("protect",))
+    informe = validate_team(
+        Team(regulation="TEST", members=(miembro,)), SIN_TOML, dex=_dex_con(None)
+    )
+    assert any("lista de objetos" in m for m in informe.unchecked)
+
+
+def test_el_toml_manda_sobre_los_datos() -> None:
+    """Si alguien escribe la lista a mano, gana: es una decisión explícita."""
+    miembro = PokemonSet(species="garchomp", item="brightpowder", moves=("protect",))
+    informe = validate_team(
+        Team(regulation="TEST", members=(miembro,)), ABIERTA, dex=_dex_con(frozenset())
+    )
+    assert "item_banned" in informe.codes()
+
+
 # --- "No comprobado" no es "legal" ---------------------------------------
 
 

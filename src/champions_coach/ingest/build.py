@@ -15,7 +15,7 @@ from champions_coach.ids import to_id
 from champions_coach.ingest.resolve import ResolvedRegulation
 from champions_coach.ingest.usage import UsageSnapshot
 
-SCHEMA_VERSION: Final = 4
+SCHEMA_VERSION: Final = 5
 """2: tablas de uso del meta (RF-08). 3: objetos ilegales, solo por el nombre.
 4: `species.mega_of`, de qué forma sale cada Mega."""
 
@@ -396,5 +396,9 @@ def _insert_meta(
             ("built_at", datetime.now(UTC).isoformat(timespec="seconds")),
             ("source", str(extras.get("source", "desconocida"))),
             ("roster_source", resolved.roster_source),
+            # Dos claves y no una: la lista de prohibidos vacía significa
+            # "no prohibe ninguno" solo si se sabe de donde sale.
+            ("item_rules_source", resolved.item_rules_source),
+            ("banned_items", ",".join(sorted(resolved.banned_items))),
         ],
     )

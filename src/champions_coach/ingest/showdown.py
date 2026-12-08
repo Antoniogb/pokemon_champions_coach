@@ -54,6 +54,7 @@ import json
 import re
 import urllib.error
 import urllib.request
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
@@ -230,6 +231,39 @@ def banlist(datos: DatosShowdown, regulacion_id: str) -> frozenset[str]:
     return frozenset(identificador(n) for n in _ENTRECOMILLADO.findall(lista.group(1)))
 
 
+def objetos_prohibidos(
+    datos: DatosShowdown, regulacion_id: str, items: Iterable[str]
+) -> frozenset[str]:
+    """Los de la banlist que son objetos, según el maestro de objetos.
+
+    M-C prohíbe doce: Chaleco Asalto, las dos Cintas/Gafas Elección, Banda
+    Adrenalina, Hierba Reflejo, Orbe Tóxico, Orbe Llama, Chaleco Fuerza y
+    las piedras de los legendarios que también están fuera. M-D no prohíbe
+    ninguno, y eso también es un dato: hasta ahora la app decía que no lo
+    había comprobado.
+    """
+    conocidos = frozenset(items)
+    return frozenset(i for i in banlist(datos, regulacion_id) if i in conocidos)
+
+
+def sin_clasificar(
+    datos: DatosShowdown, regulacion_id: str, items: Iterable[str]
+) -> frozenset[str]:
+    """Lo de la banlist que no es ni especie ni objeto.
+
+    Hoy no hay nada: las 36 entradas de M-C son 24 especies y 12 objetos. Si
+    algún día prohíben un movimiento o una habilidad, esto lo saca por el
+    resumen del `pull` en vez de tirarlo a la basura en silencio, que es lo
+    que llevaba haciendo con los objetos.
+    """
+    conocidos = frozenset(items)
+    return frozenset(
+        i
+        for i in banlist(datos, regulacion_id)
+        if i not in conocidos and i not in datos.pokedex
+    )
+
+
 def _con_sus_formas(prohibidos: frozenset[str], pokedex: dict[str, Any]) -> frozenset[str]:
     """Prohibida una especie, prohibidas sus formas.
 
@@ -378,4 +412,6 @@ def aplicar(
         learnsets=aprendidos,
         moves=movimientos,
         roster_source=datos.describe(),
+        banned_items=objetos_prohibidos(datos, regulacion_id, resuelta.all_items),
+        item_rules_source=datos.describe(),
     )

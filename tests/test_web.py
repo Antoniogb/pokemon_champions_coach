@@ -136,9 +136,16 @@ def test_los_candidatos_vienen_con_su_justificacion(cliente: TestClient) -> None
 
 
 def test_lo_no_comprobado_viaja_en_el_json(cliente: TestClient) -> None:
-    """ "Datos no disponibles" tiene que llegar a la web, no quedarse en la CLI."""
+    """ "Datos no disponibles" tiene que llegar a la web, no quedarse en la CLI.
+
+    Con la BD de verdad ya no queda nada sin comprobar —el roster sale de
+    Showdown y los objetos prohibidos también—, así que aquí lo que se
+    comprueba es que el campo viaja y que hoy está vacío. Que un día deje de
+    estarlo es justo lo que uno querría enterarse por un test. El mecanismo
+    con un hueco de verdad se prueba en `test_legality.py`.
+    """
     datos = cliente.post("/api/analyze", json={"paste": EQUIPO}).json()
-    assert datos["legality"]["unchecked"]
+    assert datos["legality"]["unchecked"] == []
 
 
 def test_un_paste_roto_es_422_con_la_linea(cliente: TestClient) -> None:

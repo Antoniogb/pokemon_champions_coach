@@ -27,10 +27,12 @@ class MemoryDex:
         species: Iterable[Species] = (),
         moves: Iterable[Move] = (),
         learnsets: Mapping[str, Iterable[str]] | None = None,
+        banned_items: Iterable[str] | None = None,
     ) -> None:
         self._species = {s.id: s for s in species}
         self._moves = {m.id: m for m in moves}
         self._learnsets = {k: frozenset(v) for k, v in (learnsets or {}).items()}
+        self._banned_items = None if banned_items is None else frozenset(banned_items)
 
     def get_species(self, species_id: str) -> Species | None:
         return self._species.get(species_id)
@@ -53,3 +55,6 @@ class MemoryDex:
 
     def get_move(self, move_id: str) -> Move | None:
         return self._moves.get(move_id)
+
+    def banned_items(self) -> frozenset[str] | None:
+        return self._banned_items

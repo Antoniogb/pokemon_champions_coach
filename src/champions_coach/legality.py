@@ -314,15 +314,41 @@ def _check_species(
         )
 
 
-def _check_item(miembro: PokemonSet, indice: int, reg: Regulation, acc: _Acumulador) -> None:
+def _prohibidos_del_dex(dex: Dex | None) -> frozenset[str] | None:
+    """Los objetos prohibidos según los datos, o `None` si no se sabe.
+
+    Un `Dex` de antes de que esto existiera no tiene el método; no es motivo
+    para reventar un informe, solo para no saber.
+    """
+    if dex is None:
+        return None
+    obtener = getattr(dex, "banned_items", None)
+    if obtener is None:
+        return None
+    prohibidos: frozenset[str] | None = obtener()
+    return prohibidos
+
+
+def _check_item(
+    miembro: PokemonSet,
+    indice: int,
+    reg: Regulation,
+    acc: _Acumulador,
+    dex: Dex | None = None,
+) -> None:
     if miembro.item is None:
         return
-    if not reg.items.loaded:
+    # El TOML manda si alguien se ha molestado en escribirlo; si no, los
+    # datos. Es el mismo orden que con las especies, y por lo mismo: la
+    # fuente de la que se construyó la BD sabe qué prohíbe la regulación,
+    # un fichero a mano solo sabe lo que le hayan puesto.
+    prohibidos = reg.items.banned if reg.items.loaded else _prohibidos_del_dex(dex)
+    if prohibidos is None:
         acc.pending(
             f"la regulación {reg.id} todavía no tiene cargada su lista de objetos: "
             "no se ha comprobado que los objetos estén permitidos"
         )
-    elif miembro.item in reg.items.banned:
+    elif miembro.item in prohibidos:
         acc.add(
             Violation(
                 code="item_banned",
@@ -378,7 +404,7 @@ def validate_team(
 
     for indice, miembro in enumerate(team.members):
         _check_species(miembro, indice, regulation, dex, acc, roster_regulation)
-        _check_item(miembro, indice, regulation, acc)
+        _check_item(miembro, indice, regulation, acc, dex)
         _check_level(miembro, indice, regulation, acc)
         _check_spread(miembro, indice, regulation, acc)
         _check_moves(miembro, indice, regulation, dex, acc)

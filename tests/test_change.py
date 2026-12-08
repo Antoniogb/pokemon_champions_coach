@@ -217,12 +217,19 @@ def test_el_veredicto_cubre_los_casos(
     assert "deja el equipo ilegal" in veredictos
 
 
-def test_lo_no_comprobado_se_arrastra(
+def test_los_objetos_ya_no_salen_sin_comprobar(
     mundo: tuple[Team, SqliteDex, MetaStats, Regulation],
 ) -> None:
+    """Esto antes comprobaba lo contrario, y tenía razón: no se miraban.
+
+    Los objetos prohibidos salen ahora de la banlist de Showdown, la misma
+    de la que sale el roster. M-D no prohíbe ninguno, así que proponer un
+    Pañuelo Elección es legal y además está comprobado que lo es.
+    """
     equipo, dex, stats, reg = mundo
     informe = check_change(equipo, Change(member=0, item="choicescarf"), dex, stats, reg, top=10)
-    assert any("lista de objetos" in u for u in informe.unchecked)
+    assert not any("lista de objetos" in u for u in informe.unchecked)
+    assert not informe.illegal
 
 
 # --- Sustituir una especie trae su propio set -----------------------------

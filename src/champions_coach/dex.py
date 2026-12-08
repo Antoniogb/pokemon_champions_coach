@@ -51,3 +51,12 @@ class Dex(Protocol):
     def get_move(self, move_id: str) -> Move | None:
         """Datos del movimiento, o `None` si no lo tengo."""
         ...
+
+    def banned_items(self) -> frozenset[str] | None:
+        """Los objetos prohibidos por la regulación, o `None` si no se sabe.
+
+        Viene con los datos y no del fichero de la regulación por el mismo
+        motivo que el roster: quien sabe qué prohíbe M-C es la fuente desde
+        la que se construyó la BD, no un TOML escrito a mano.
+        """
+        ...

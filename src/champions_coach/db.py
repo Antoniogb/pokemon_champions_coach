@@ -242,6 +242,19 @@ class SqliteDex:
             return ""
         return self.meta().get("regulation", "")
 
+    def banned_items(self) -> frozenset[str] | None:
+        """Los objetos que la regulación prohíbe, o `None` si no se sabe.
+
+        `None` y `frozenset()` son cosas distintas a propósito. M-D no
+        prohíbe ningún objeto: eso es una respuesta, y el informe no tiene
+        por qué apuntarla como pendiente. Una BD vieja, construida antes de
+        que esto existiera, no sabe nada: eso sí es un hueco.
+        """
+        if not self.meta().get("item_rules_source", ""):
+            return None
+        crudo = self.meta().get("banned_items", "")
+        return frozenset(i for i in crudo.split(",") if i)
+
     def count(self, table: str) -> int:
         if table not in (*self.TABLES, "learnsets"):
             raise DatabaseError(f"tabla desconocida: {table!r}")

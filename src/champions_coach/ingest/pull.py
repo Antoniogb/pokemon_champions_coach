@@ -204,6 +204,20 @@ def _con_showdown(
         resumen.append(
             f"  AVISO: sin learnset, todos sus sets saldrán ilegales: {', '.join(mudas)}"
         )
+    resumen.append(
+        f"  objetos prohibidos: {', '.join(sorted(nueva.banned_items)) or 'ninguno'}"
+    )
+    # La banlist mezcla especies y objetos. Hoy no trae otra cosa, pero si un
+    # día prohíben un movimiento se iría a la basura sin que nadie se entere,
+    # que es justo lo que llevaba pasando con los objetos.
+    raros = showdown.sin_clasificar(
+        datos if datos is not None else showdown.descargar(), regulacion_id, resuelta.all_items
+    )
+    if raros:
+        resumen.append(
+            f"  AVISO: en la banlist hay algo que no es ni especie ni objeto y no se "
+            f"está comprobando: {', '.join(sorted(raros))}"
+        )
     return nueva
 
 
