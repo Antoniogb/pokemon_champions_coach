@@ -403,6 +403,10 @@ dialog textarea {
   border-bottom: 1px solid var(--borde);
 }
 .selector tbody tr.grupo:hover { background: none; }
+
+/* La segunda línea de una fila (la descripción del movimiento en el móvil).
+   Donde la columna cabe, sobra: solo se enciende en pantalla estrecha. */
+.selector tbody tr.extra { display: none; }
 .selector td.num, .selector th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .selector td.suave { color: var(--suave); }
 .selector td.fuerte { font-weight: 700; }
@@ -853,6 +857,14 @@ main > * { min-width: 0; }
      por nombre, tipo y uso, y el resto se mira en el editor. */
   .selector .movil-no { display: none; }
   .selector td.desc { max-width: 14rem; }
+  /* Lo que se esconde arriba vuelve aquí: la descripción del movimiento, a
+     todo lo ancho y pegada a su fila, que es lo que decide si lo eliges. */
+  .selector tbody tr.extra { display: table-row; }
+  .selector tbody tr.con-extra td { border-bottom: 0; padding-bottom: 0.1rem; }
+  .selector tbody tr.extra td {
+    padding: 0 0.4rem 0.4rem; color: var(--suave); font-size: 0.74rem;
+    line-height: 1.4;
+  }
   /* Y con las tres que quedan todavía sobraban 50 px: el sprite, el nombre
      sin partir y las dos chapas de tipo en la misma línea. */
   .selector table { font-size: 0.8rem; }

@@ -23,8 +23,13 @@ function normalizaTexto(texto) {
  * Abre un selector en tabla.
  *
  * `columnas`  : [{clave, titulo, clase}] — `clave` es solo para la cabecera.
- * `filas`     : [{id, name, tipos, tiposEs, categoria, usage, grupo, celdas}]
+ * `filas`     : [{id, name, tipos, tiposEs, categoria, usage, grupo, celdas,
+ *                 extra}]
  *               `celdas` es una función que devuelve los nodos de esa fila.
+ *               `extra` es opcional: un texto que se pinta en una segunda
+ *               línea debajo, a todo lo ancho. Existe por el móvil, donde una
+ *               columna de texto largo no cabe pero el texto sigue haciendo
+ *               falta; el CSS decide cuándo se ve.
  * `tipos`     : los 18 tipos, o null para no pintar la barra.
  * `categorias`: físico/especial/estado, o null.
  */
@@ -173,12 +178,29 @@ function abreSelector({
         tr.append(td);
         tbody.append(tr);
       }
+      const marcas = (f.id === valor ? "elegida " : "") + (i === resaltado ? "resaltada" : "");
       const tr = document.createElement("tr");
-      tr.className =
-        (f.id === valor ? "elegida " : "") + (i === resaltado ? "resaltada" : "");
+      tr.className = marcas;
       for (const celda of f.celdas()) tr.append(celda);
       tr.addEventListener("click", () => elige(f.id));
       tbody.append(tr);
+
+      // La segunda línea va en su propia fila, no dentro de la primera: así
+      // las columnas de arriba siguen cuadrando entre sí. Se pinta siempre y
+      // el CSS la esconde donde sobra; lleva las mismas marcas que su fila y
+      // se elige igual al tocarla, que si no parecen dos cosas distintas.
+      const texto = f.extra && f.extra();
+      if (texto) {
+        tr.classList.add("con-extra");
+        const trExtra = document.createElement("tr");
+        trExtra.className = `extra ${marcas}`;
+        const td = document.createElement("td");
+        td.colSpan = columnas.length;
+        td.textContent = texto;
+        trExtra.append(td);
+        trExtra.addEventListener("click", () => elige(f.id));
+        tbody.append(trExtra);
+      }
     });
     tbody.querySelector(".resaltada")?.scrollIntoView({ block: "nearest" });
   }

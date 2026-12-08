@@ -1137,6 +1137,9 @@ function abreSelectorMovimiento(movimientos, valor, alElegir) {
     tipos: m.type ? [m.type] : [],
     categoria: m.category,
     grupo: m.usage ? "Lo que se juega" : "El resto que aprende",
+    // En el móvil la columna "Qué hace" no cabe, pero es justo lo que hay
+    // que leer en un movimiento de estado. Baja a su propia línea.
+    extra: () => m.short_desc,
     celdas: () => {
       const tdTipo = celda();
       if (m.type) tdTipo.append(chipTipo(m.type, m.type_es));
