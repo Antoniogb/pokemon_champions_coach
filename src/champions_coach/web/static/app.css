@@ -789,6 +789,17 @@ main > * { min-width: 0; }
   .tabla-velocidad thead, .tabla-velocidad tbody { display: table; width: 100%; min-width: 28rem; }
 }
 
+/* --- Créditos ------------------------------------------------------------ */
+.creditos {
+  max-width: 1040px; margin: 0 auto; padding: 1.2rem 1.5rem 2rem;
+  border-top: 1px solid var(--borde);
+  color: var(--suave); font-size: 0.76rem; line-height: 1.6;
+}
+.creditos p { margin: 0 0 0.4rem; }
+.creditos p:last-child { margin-bottom: 0; }
+.creditos a { color: var(--suave); text-decoration: underline; }
+.creditos a:hover { color: var(--texto); }
+
 /* --- Móvil en vertical ---------------------------------------------------
    Lo de arriba ya arreglaba los desbordes y el tamaño de lo que se toca.
    Lo que quedaba era el sitio: en un móvil de 375 px había que bajar 850 px
@@ -829,6 +840,8 @@ main > * { min-width: 0; }
   }
   .pestanas::-webkit-scrollbar { display: none; }
   .pestana { flex: 0 0 auto; padding: 0.5rem 0.7rem; font-size: 0.84rem; }
+
+  .creditos { padding: 1rem 0.8rem 1.6rem; font-size: 0.72rem; }
 
   .campos { gap: 0.55rem; }
   .campo > span { font-size: 0.72rem; }

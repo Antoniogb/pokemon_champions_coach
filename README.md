@@ -317,13 +317,23 @@ modelo es tocar la sección `[agent]`. Ninguna de las dos cosas toca código.
 
 ## Datos y atribución
 
-- **Roster, movimientos, habilidades, objetos y learnsets**:
+- **Movimientos, habilidades, objetos, learnsets y stats**:
   [pokemon-champions-data](https://github.com/vbbjandrade/pokemon-champions-data)
-  ([original](https://github.com/otterlyclueless/pokemon-champions-data)).
-  ⚠️ El repositorio declara `NOASSERTION` en GitHub, **no** CC BY 4.0. Para uso
-  personal no cambia nada; antes de publicar algo con estos datos, hay que leer
-  su `LICENSE`.
-- **Estadísticas de uso**: [estadísticas de Smogon](https://www.smogon.com/stats/),
-  formato `gen9championsvgc2026regmc`. Ficheros estáticos y públicos.
+  ([original](https://github.com/otterlyclueless/pokemon-champions-data)), bajo
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Su `LICENSE` empieza
+  literalmente por "Creative Commons Attribution 4.0 International"; el detector
+  de GitHub dice `NOASSERTION`, que es cosa suya, no del repositorio. CC BY pide
+  citar al autor **al distribuir**, y este proyecto distribuye: la página de
+  GitHub Pages sirve una BD construida con esos datos. Por eso la atribución
+  está en el pie de la página, no solo aquí.
+- **Qué es legal en cada regulación**: el mod `champions` de
+  [Pokémon Showdown](https://github.com/smogon/pokemon-showdown) (MIT). De ahí
+  salen el roster y los objetos prohibidos de cada formato.
+- **Estadísticas de uso**: [estadísticas de Smogon](https://www.smogon.com/stats/).
+  El formato se deriva de la regulación activa, no está escrito a mano.
+- **Sprites**: los sirve `play.pokemonshowdown.com`; no se copian aquí.
+
+Proyecto personal sin ánimo de lucro, sin relación con Nintendo, Game Freak ni
+The Pokémon Company.
 
 La base de datos generada **no se versiona**: se regenera con un comando.
