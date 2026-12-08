@@ -37,8 +37,59 @@ const estado = {
     screen: "none",
     doubles: true,
     critical: false,
+    boosts: null,      // "atk:-1" y compañía; null = sin subidas
+    rivalBoosts: null,
   },
 };
+
+/**
+ * Las subidas y bajadas que ofrece el panel de daño, una por lado.
+ *
+ * Una sola a la vez cubre lo que de verdad mueve el número (Intimidación, una
+ * Danza Espada, un Chirrido) sin llenar la barra de mandos. El API acepta las
+ * cuatro stats a la vez, así que ampliarlo es solo cosa de la página.
+ */
+const SUBIDAS = [
+  { id: "atk:-1", name: "−1 Ataque (Intimidación)" },
+  { id: "atk:-2", name: "−2 Ataque" },
+  { id: "atk:1", name: "+1 Ataque" },
+  { id: "atk:2", name: "+2 Ataque" },
+  { id: "spa:-1", name: "−1 At. Especial" },
+  { id: "spa:1", name: "+1 At. Especial" },
+  { id: "spa:2", name: "+2 At. Especial" },
+  { id: "def:-1", name: "−1 Defensa" },
+  { id: "def:1", name: "+1 Defensa" },
+  { id: "def:2", name: "+2 Defensa" },
+  { id: "spd:-1", name: "−1 Def. Especial" },
+  { id: "spd:1", name: "+1 Def. Especial" },
+  { id: "spd:2", name: "+2 Def. Especial" },
+];
+
+/** `"atk:-1"` -> `{ atk: -1 }`. Lo que no se nombra vale cero en el servidor. */
+function subidas(clave) {
+  if (!clave) return {};
+  const [stat, etapa] = clave.split(":");
+  return { [stat]: Number(etapa) };
+}
+
+/**
+ * El desplegable de subidas de un lado.
+ *
+ * Cada opción lleva delante de quién es, porque un "−1 Ataque" suelto en
+ * la barra no dice a cuál de los dos Pokémon le han bajado el ataque.
+ */
+function selectorSubidas(quien) {
+  const mio = quien === "mio";
+  const campo = mio ? "boosts" : "rivalBoosts";
+  const etiqueta = mio ? "Tú" : "Rival";
+  const opciones = SUBIDAS.map((o) => ({ id: o.id, name: `${etiqueta}: ${o.name}` }));
+  return selector(
+    opciones,
+    estado.dano[campo],
+    (v) => { estado.dano[campo] = v; refrescar(); },
+    mio ? "sin subidas tuyas" : "sin subidas del rival",
+  );
+}
 
 const EJEMPLO = `Incineroar @ Sitrus Berry
 Ability: Intimidate
@@ -1262,6 +1313,8 @@ function pintaDano(miembro) {
     estado.dano.screen,
     (v) => { estado.dano.screen = v || "none"; refrescar(); },
   ));
+  mandos.append(selectorSubidas("mio"));
+  mandos.append(selectorSubidas("suyo"));
   mandos.append(interruptor("Crítico", estado.dano.critical, (v) => {
     estado.dano.critical = v;
     refrescar();
@@ -1325,6 +1378,8 @@ async function calculaDano(miembro, rival) {
         member: conMega(miembro),
         rival,
         rival_set: estado.dano.rivalSet,
+        boosts: subidas(estado.dano.boosts),
+        rival_boosts: subidas(estado.dano.rivalBoosts),
         field: {
           weather: estado.dano.weather,
           screen: estado.dano.screen,
@@ -1639,6 +1694,8 @@ async function calculaContraElMeta(miembro, opciones) {
         move: movimiento,
         rivals: o.rivales,
         top: estado.dano.top,
+        boosts: subidas(estado.dano.boosts),
+        rival_boosts: subidas(estado.dano.rivalBoosts),
         field: {
           weather: estado.dano.weather,
           screen: estado.dano.screen,

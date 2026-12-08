@@ -218,6 +218,26 @@ class TeamIn(BaseModel):
     top: int = Field(default=15, ge=1, le=50)
 
 
+class BoostsIn(BaseModel):
+    """Subidas y bajadas de stats, de -6 a +6, tal y como las marca la página.
+
+    Lo que cambia el número y no está en el set: Intimidación, una Danza
+    Espada, un Chirrido. El motor ya sabía aplicarlas (incluido el trato que
+    les da un crítico); hasta ahora nadie se las pasaba.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, frozen=True)
+
+    atk: int = Field(default=0, ge=-6, le=6)
+    def_: int = Field(default=0, ge=-6, le=6, alias="def")
+    spa: int = Field(default=0, ge=-6, le=6)
+    spd: int = Field(default=0, ge=-6, le=6)
+
+    def etapas(self) -> dict[str, int]:
+        """Lo que espera `Combatiente.etapas`."""
+        return {"atk": self.atk, "def": self.def_, "spa": self.spa, "spd": self.spd}
+
+
 class FieldIn(BaseModel):
     """Las condiciones de la mesa, tal y como las marca la página."""
 
@@ -248,6 +268,10 @@ class MatchupIn(BaseModel):
     """
 
     field: FieldIn = FieldIn()
+    boosts: BoostsIn = BoostsIn()
+    """Las tuyas."""
+    rival_boosts: BoostsIn = BoostsIn()
+    """Las suyas. Un -1 en `atk` es la Intimidación que le has metido."""
 
 
 class MetaDamageIn(BaseModel):
@@ -265,6 +289,10 @@ class MetaDamageIn(BaseModel):
     move: str | None = None
     """El ataque tuyo. Solo hace falta en `outgoing`."""
     field: FieldIn = FieldIn()
+    boosts: BoostsIn = BoostsIn()
+    """Las tuyas."""
+    rival_boosts: BoostsIn = BoostsIn()
+    """Las suyas. Un -1 en `atk` es la Intimidación que le has metido."""
     top: int = Field(default=12, ge=1, le=300)
     """Cuántos del meta mirar. El tope da para todos los que tienen partidas
     (287 en M-C), porque el coste es lineal y pequeño: son consultas a una
@@ -900,8 +928,8 @@ def get_app(config: Config | None = None) -> FastAPI:
             dobles=entrada.field.doubles,
         )
         textos = {**dex.short_descs("items"), **dex.short_descs("abilities")}
-        yo = Combatiente(set=entrada.member, species=mia)
-        el = Combatiente(set=set_rival, species=suya)
+        yo = Combatiente(set=entrada.member, species=mia, etapas=entrada.boosts.etapas())
+        el = Combatiente(set=set_rival, species=suya, etapas=entrada.rival_boosts.etapas())
 
         avisos: list[str] = []
 
@@ -1016,12 +1044,12 @@ def get_app(config: Config | None = None) -> FastAPI:
         textos = {**dex.short_descs("items"), **dex.short_descs("abilities")}
         nombres = dex.display_names("species")
         nombres_mov = dex.display_names("moves")
-        yo = Combatiente(set=entrada.member, species=mia)
+        yo = Combatiente(set=entrada.member, species=mia, etapas=entrada.boosts.etapas())
 
         avisos: list[str] = []
         objetivos = []
         for suyo, especie, _uso in _rivales(entrada.rivals, entrada.top):
-            el = Combatiente(set=suyo, species=especie)
+            el = Combatiente(set=suyo, species=especie, etapas=entrada.rival_boosts.etapas())
 
             if saliente:
                 assert movimiento is not None

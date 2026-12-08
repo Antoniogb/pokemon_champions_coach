@@ -510,7 +510,6 @@ dialog textarea {
    se apilaban y quedaban ilegibles. */
 .dano-cabecera { align-items: baseline; }
 .dano-mandos { margin-left: 0; width: 100%; padding-top: 0.2rem; }
-.dano-mandos select { min-width: 9rem; }
 .dano-mandos select { min-width: 9rem; max-width: 12rem; flex: 0 0 auto; }
 
 /* Modos del panel de daño y set del rival. */
@@ -772,6 +771,11 @@ dialog textarea {
   dialog { width: 100%; max-width: 100%; }
   /* Que el teclado no tape el textarea del paste. */
   dialog textarea { max-height: 40vh; }
+
+  /* Cuatro desplegables en el panel de daño, de uno en uno, se comían un
+     tercio de la pantalla antes de enseñar un solo número. De dos en dos
+     caben, y el resto del panel sube. */
+  .dano-mandos select { flex: 1 1 calc(50% - 0.25rem); min-width: 0; max-width: none; }
 }
 
 /* Y esto es lo que hacía que nada de lo anterior sirviera del todo. `main`

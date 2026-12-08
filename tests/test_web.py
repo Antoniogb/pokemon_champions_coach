@@ -513,6 +513,80 @@ def test_el_critico_pega_mas(cliente: TestClient) -> None:
     assert maximo(critical=True) > maximo()
 
 
+def _cruce(cliente: TestClient, **extra: object) -> dict[str, dict[str, int]]:
+    """Los dos lados del cruce, por movimiento, para comparar números."""
+    datos = cliente.post(
+        "/api/matchup",
+        json={
+            "member": {
+                "species": "garchomp",
+                "moves": ["earthquake", "dracometeor"],
+                "sp": {"atk": 32, "spa": 32},
+            },
+            "rival": "incineroar",
+            **extra,
+        },
+    ).json()
+    return {
+        lado: {g["move"]: int(g["max"]) for g in datos[lado]} for lado in ("outgoing", "incoming")
+    }
+
+
+def test_intimidacion_baja_el_fisico_y_deja_el_especial(cliente: TestClient) -> None:
+    """Un -1 en ataque es exactamente eso: ataque, no ataque especial.
+
+    El motor ya sabía de etapas; lo que faltaba era que alguien se las pidiera.
+    """
+    normal = _cruce(cliente)["outgoing"]
+    intimidado = _cruce(cliente, boosts={"atk": -1})["outgoing"]
+
+    assert intimidado["earthquake"] < normal["earthquake"]
+    assert intimidado["dracometeor"] == normal["dracometeor"]
+
+
+def test_las_subidas_del_rival_son_del_rival(cliente: TestClient) -> None:
+    """`rival_boosts` toca al otro Pokémon, le pegues tú o te pegue él."""
+    normal = _cruce(cliente)
+    con_defensa = _cruce(cliente, rival_boosts={"def": 2})
+
+    assert con_defensa["outgoing"]["earthquake"] < normal["outgoing"]["earthquake"]
+    assert con_defensa["incoming"] == normal["incoming"], "subirle la defensa no le da ataque"
+
+    con_ataque = _cruce(cliente, rival_boosts={"atk": 2})["incoming"]
+    assert any(con_ataque[m] > normal["incoming"][m] for m in con_ataque)
+
+
+def test_una_etapa_imposible_se_rechaza(cliente: TestClient) -> None:
+    """-6..+6 es todo lo que hay en el juego."""
+    r = cliente.post(
+        "/api/matchup",
+        json={
+            "member": {"species": "garchomp", "moves": ["earthquake"]},
+            "rival": "incineroar",
+            "boosts": {"atk": -7},
+        },
+    )
+    assert r.status_code == 422
+
+
+def test_las_subidas_tambien_valen_contra_el_meta(cliente: TestClient) -> None:
+    """El panel es el mismo, así que los mandos tienen que valer en los dos modos."""
+
+    def maximo(**extra: object) -> int:
+        datos = cliente.post(
+            "/api/meta-damage",
+            json={
+                "member": {"species": "garchomp", "moves": ["earthquake"], "sp": {"atk": 32}},
+                "move": "earthquake",
+                "top": 3,
+                **extra,
+            },
+        ).json()
+        return int(datos["targets"][0]["max"])
+
+    assert maximo(boosts={"atk": -1}) < maximo()
+
+
 def test_el_cruce_contra_alguien_que_no_existe(cliente: TestClient) -> None:
     r = cliente.post(
         "/api/matchup",
