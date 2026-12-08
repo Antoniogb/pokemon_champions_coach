@@ -213,6 +213,7 @@ DEFENSIVE_ABILITIES: Final[dict[str, dict[str, float]]] = {
     "waterabsorb": {"water": 0.0},
     "voltabsorb": {"electric": 0.0},
     "lightningrod": {"electric": 0.0},
+    "stormdrain": {"water": 0.0},
     "motordrive": {"electric": 0.0},
     "sapsipper": {"grass": 0.0},
     "dryskin": {"water": 0.0, "fire": 1.25},

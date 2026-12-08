@@ -71,6 +71,10 @@ SOLO_CON_PS_LLENOS: Final[frozenset[str]] = frozenset({"multiscale"})
 
 Clima = Literal["none", "sun", "rain", "sand", "snow"]
 Pantalla = Literal["none", "reflect", "lightscreen", "auroraveil"]
+Estado = Literal["none", "brn", "psn", "tox", "par", "slp", "frz"]
+"""Estado no volátil. Los cuatro últimos no cambian el daño por sí solos,
+pero sí disparan Agallas, Escama Especial y compañía, que miran si **hay**
+estado, no cuál."""
 
 MOVIMIENTOS_EXTENSION: Final[frozenset[str]] = frozenset({"allAdjacentFoes", "allAdjacent"})
 """Valores de `target` que pegan a más de uno."""
@@ -157,9 +161,22 @@ class Combatiente:
     etapas: dict[str, int] = field(default_factory=dict)
     """Subidas y bajadas por stat (`atk`, `def`, `spa`, `spd`), de -6 a +6."""
 
-    quemado: bool = False
+    estado: Estado = "none"
+    """Lo que trae puesto. Media docena de habilidades dependen de esto."""
+
     ps_al_maximo: bool = True
     """Para Multiescamas y compañía."""
+
+    inicio_lento: bool = True
+    """Si Inicio Lento sigue contando. Es la única habilidad modelada que
+    **caduca sola** —cinco turnos y se acaba—, así que o se puede apagar o el
+    Regigigas del turno seis sale con la mitad de ataque para siempre. Una
+    bandera para un caso no es un mecanismo general, y no hace falta: no hay
+    otra igual en el roster."""
+
+    @property
+    def quemado(self) -> bool:
+        return self.estado == "brn"
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,8 +275,23 @@ def _efecto_aplica(efecto_id: str, efecto: Efecto, ctx: _Contexto) -> bool:
             return tipo in ("fire", "ice")
         case "heatproof":
             return tipo == "fire"
+        case "hustle":
+            return fisico
         case "guts":
-            return ctx.atacante.quemado
+            # Sobre el Ataque, así que solo físicos, y con estado, el que sea.
+            return fisico and ctx.atacante.estado != "none"
+        case "slowstart":
+            return fisico and ctx.atacante.inicio_lento
+        case "toxicboost":
+            return fisico and ctx.atacante.estado in ("psn", "tox")
+        case "marvelscale":
+            return fisico and ctx.defensor.estado != "none"
+        case "solarpower":
+            return not fisico and ctx.campo.clima == "sun"
+        case "transistor":
+            return tipo == "electric"
+        case "dragonsmaw":
+            return tipo == "dragon"
         case _:
             return True
 
@@ -273,6 +305,7 @@ class _Contexto:
     defensor: Combatiente
     potencia_base: int
     eficacia: float
+    campo: Campo
 
 
 def calculate(
@@ -322,7 +355,7 @@ def calculate(
 
     # --- Potencia ---------------------------------------------------------
     potencia = movimiento.power
-    ctx = _Contexto(movimiento, atacante, defensor, potencia, eficacia_tipos)
+    ctx = _Contexto(movimiento, atacante, defensor, potencia, eficacia_tipos, campo)
     mods_potencia: list[int] = []
 
     habilidad_at = atacante.set.ability or ""
@@ -408,7 +441,9 @@ def calculate(
                 f"{habilidad_df} cambia la eficacia (por tipos sería x{eficacia_tipos:g})"
             )
 
-    quema = atacante.quemado and fisico
+    # Agallas se salta el x0.5 de la quemadura: es parte de la habilidad, no
+    # un extra. Si no, el Pokémon quemado con Agallas saldría a x0.75.
+    quema = atacante.quemado and fisico and habilidad_at != "guts"
     if quema:
         aplicado.append(f"quemado x{MULT_QUEMADURA}")
 

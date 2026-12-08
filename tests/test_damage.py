@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -22,6 +23,7 @@ from champions_coach.damage import (
     Campo,
     Combatiente,
     DamageResult,
+    Estado,
     a_escala,
     calculate,
     encadena,
@@ -51,6 +53,8 @@ Ajustes = dict[str, object]
 def monta(dex: SqliteDex, **ajustes: object) -> Combatiente:
     species = str(ajustes.pop("species"))
     sp = ajustes.pop("sp", None)
+    estado = ajustes.pop("estado", "none")
+    inicio_lento = bool(ajustes.pop("inicio_lento", True))
     conjunto = PokemonSet(
         species=species,
         sp=StatTable.model_validate(sp) if sp else StatTable(),
@@ -58,7 +62,12 @@ def monta(dex: SqliteDex, **ajustes: object) -> Combatiente:
     )
     especie = dex.get_species(species)
     assert especie is not None
-    return Combatiente(set=conjunto, species=especie)
+    return Combatiente(
+        set=conjunto,
+        species=especie,
+        estado=cast(Estado, estado),
+        inicio_lento=inicio_lento,
+    )
 
 
 # --- Aritmética del juego -------------------------------------------------
@@ -280,3 +289,111 @@ def test_el_resultado_vacio_no_revienta() -> None:
     r = DamageResult((), 100, ())
     assert (r.min, r.max, r.golpes_para_tumbar, r.probabilidad_ohko) == (0, 0, 0, 0.0)
     assert r.min_percent == 0.0
+
+
+# --- Habilidades que mueven las stats -------------------------------------
+
+
+def golpe(dex: SqliteDex, atacante: Combatiente, defensor: Combatiente, mov_id: str) -> int:
+    mov = dex.get_move(mov_id)
+    assert mov is not None, mov_id
+    return calculate(atacante, defensor, mov, Campo()).max
+
+
+def test_inicio_lento_parte_el_ataque(dex: SqliteDex) -> None:
+    """Regigigas pega a la mitad los cinco primeros turnos."""
+    defensor = monta(dex, species="incineroar")
+    con = monta(dex, species="regigigas", ability="slowstart", sp={"atk": 32})
+    sin = monta(dex, species="regigigas", sp={"atk": 32})
+
+    proporcion = golpe(dex, con, defensor, "bodyslam") / golpe(dex, sin, defensor, "bodyslam")
+    assert 0.45 < proporcion < 0.55, proporcion
+
+
+def test_inicio_lento_se_puede_apagar(dex: SqliteDex) -> None:
+    """Dura cinco turnos: del sexto en adelante Regigigas pega entero."""
+    defensor = monta(dex, species="incineroar")
+    dentro = monta(dex, species="regigigas", ability="slowstart", sp={"atk": 32})
+    fuera = monta(dex, species="regigigas", ability="slowstart", sp={"atk": 32}, inicio_lento=False)
+    limpio = monta(dex, species="regigigas", sp={"atk": 32})
+
+    assert golpe(dex, fuera, defensor, "bodyslam") == golpe(dex, limpio, defensor, "bodyslam")
+    assert golpe(dex, dentro, defensor, "bodyslam") < golpe(dex, fuera, defensor, "bodyslam")
+
+
+def test_inicio_lento_solo_toca_lo_fisico(dex: SqliteDex) -> None:
+    defensor = monta(dex, species="incineroar")
+    gigas = monta(dex, species="regigigas", ability="slowstart", sp={"atk": 32, "spa": 32})
+    mov = dex.get_move("bodyslam")
+    assert mov is not None
+    assert "Inicio Lento x0.5" in calculate(gigas, defensor, mov, Campo()).applied
+
+    especial = dex.get_move("hyperbeam")
+    if especial is not None and especial.category == "special":
+        assert "Inicio Lento x0.5" not in calculate(gigas, defensor, especial, Campo()).applied
+
+
+def test_impetu_toxico_es_x2_en_champions_y_pide_veneno(dex: SqliteDex) -> None:
+    """El mod reescribe Ímpetu Tóxico: x2, no el x1.5 de siempre."""
+    defensor = monta(dex, species="incineroar")
+    sano = monta(dex, species="zangoose", ability="toxicboost", sp={"atk": 32})
+    envenenado = monta(dex, species="zangoose", ability="toxicboost", sp={"atk": 32}, estado="psn")
+    quemado = monta(dex, species="zangoose", ability="toxicboost", sp={"atk": 32}, estado="brn")
+
+    assert golpe(dex, envenenado, defensor, "closecombat") > golpe(
+        dex, sano, defensor, "closecombat"
+    )
+    assert golpe(dex, quemado, defensor, "closecombat") < golpe(dex, sano, defensor, "closecombat")
+
+
+def test_transistor_es_x1_3_y_solo_en_electrico(dex: SqliteDex) -> None:
+    """Desde la novena es x1.3, no el x1.5 de la octava."""
+    # Garchomp no vale de saco: es Tierra, y el Eléctrico no le entra.
+    defensor = monta(dex, species="incineroar")
+    con = monta(dex, species="regieleki", ability="transistor", sp={"spa": 32})
+    sin = monta(dex, species="regieleki", sp={"spa": 32})
+
+    electrico = golpe(dex, con, defensor, "thunderbolt") / golpe(dex, sin, defensor, "thunderbolt")
+    assert 1.25 < electrico < 1.35, electrico
+
+
+def test_agallas_pide_estado_y_se_salta_la_quemadura(dex: SqliteDex) -> None:
+    """Un quemado con Agallas pega a x1.5, no a x0.75."""
+    defensor = monta(dex, species="incineroar")
+    sano = monta(dex, species="conkeldurr", ability="guts", sp={"atk": 32})
+    quemado = monta(dex, species="conkeldurr", ability="guts", sp={"atk": 32}, estado="brn")
+    otro = monta(dex, species="conkeldurr", ability="sheerforce", sp={"atk": 32}, estado="brn")
+
+    assert golpe(dex, quemado, defensor, "drainpunch") > golpe(dex, sano, defensor, "drainpunch")
+    assert golpe(dex, otro, defensor, "drainpunch") < golpe(dex, sano, defensor, "drainpunch")
+
+
+def test_escama_especial_va_en_el_que_recibe(dex: SqliteDex) -> None:
+    atacante = monta(dex, species="medicham", ability="purepower", sp={"atk": 32})
+    sana = monta(dex, species="milotic", ability="marvelscale", sp={"hp": 32, "def": 32})
+    con_estado = monta(
+        dex, species="milotic", ability="marvelscale", sp={"hp": 32, "def": 32}, estado="par"
+    )
+    assert golpe(dex, atacante, con_estado, "closecombat") < golpe(
+        dex, atacante, sana, "closecombat"
+    )
+
+
+def test_poder_solar_solo_con_sol(dex: SqliteDex) -> None:
+    defensor = monta(dex, species="garchomp")
+    charizard = monta(dex, species="charizard", ability="solarpower", sp={"spa": 32})
+    mov = dex.get_move("flamethrower")
+    assert mov is not None
+    sin_sol = calculate(charizard, defensor, mov, Campo())
+    con_sol = calculate(charizard, defensor, mov, Campo(clima="sun"))
+    assert "Poder Solar x1.5" in con_sol.applied
+    assert "Poder Solar x1.5" not in sin_sol.applied
+
+
+def test_tragaagua_hace_inmune_igual_que_pararrayos(dex: SqliteDex) -> None:
+    """Son la misma habilidad con otro tipo; faltaba una de las dos."""
+    atacante = monta(dex, species="incineroar")
+    tatsugiri = monta(dex, species="tatsugiri", ability="stormdrain")
+    mov = dex.get_move("surf")
+    assert mov is not None
+    assert calculate(atacante, tatsugiri, mov, Campo()).immune

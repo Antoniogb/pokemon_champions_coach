@@ -39,6 +39,9 @@ const estado = {
     critical: false,
     boosts: null,      // "atk:-1" y compañía; null = sin subidas
     rivalBoosts: null,
+    status: null,      // "brn", "psn"…; null = sano
+    rivalStatus: null,
+    slowStart: true,   // Inicio Lento solo dura cinco turnos
   },
 };
 
@@ -50,6 +53,7 @@ const estado = {
  * cuatro stats a la vez, así que ampliarlo es solo cosa de la página.
  */
 const SUBIDAS = [
+  { id: "todo:2", name: "+2 a todo (Comandar)" },
   { id: "atk:-1", name: "−1 Ataque (Intimidación)" },
   { id: "atk:-2", name: "−2 Ataque" },
   { id: "atk:1", name: "+1 Ataque" },
@@ -65,11 +69,41 @@ const SUBIDAS = [
   { id: "spd:2", name: "+2 Def. Especial" },
 ];
 
-/** `"atk:-1"` -> `{ atk: -1 }`. Lo que no se nombra vale cero en el servidor. */
+/**
+ * Los estados no volátiles que cambian el número.
+ *
+ * Parálisis, sueño y congelación no están: no tocan el daño por sí solos y
+ * para Agallas o Escama Especial da igual cuál sea, así que meterlos solo
+ * añadiría opciones que no cambian nada visible.
+ */
+const ESTADOS = [
+  { id: "brn", name: "Quemado" },
+  { id: "psn", name: "Envenenado" },
+  { id: "tox", name: "Muy envenenado" },
+];
+
+/**
+ * `"atk:-1"` -> `{ atk: -1 }`. Lo que no se nombra vale cero en el servidor.
+ *
+ * `"todo:2"` es Comandar: Dondozo con Tatsugiri al lado se lleva +2 en todo
+ * de golpe, que es la única subida del juego que no cabe en una sola stat.
+ */
 function subidas(clave) {
   if (!clave) return {};
   const [stat, etapa] = clave.split(":");
-  return { [stat]: Number(etapa) };
+  const valor = Number(etapa);
+  if (stat === "todo") return { atk: valor, def: valor, spa: valor, spd: valor };
+  return { [stat]: valor };
+}
+
+/** Si alguno de los dos lados puede llevar Inicio Lento. */
+function hayInicioLento(miembro, rivalId) {
+  const tiene = (id) => {
+    const especie = estado.porId.get(id);
+    return !!especie && especie.abilities.includes("slowstart");
+  };
+  if (miembro && (miembro.ability === "slowstart" || tiene(miembro.species))) return true;
+  return estado.dano.modo === "uno" && !!rivalId && tiene(rivalId);
 }
 
 /**
@@ -78,6 +112,19 @@ function subidas(clave) {
  * Cada opción lleva delante de quién es, porque un "−1 Ataque" suelto en
  * la barra no dice a cuál de los dos Pokémon le han bajado el ataque.
  */
+function selectorEstado(quien) {
+  const mio = quien === "mio";
+  const campo = mio ? "status" : "rivalStatus";
+  const etiqueta = mio ? "Tú" : "Rival";
+  const opciones = ESTADOS.map((o) => ({ id: o.id, name: `${etiqueta}: ${o.name}` }));
+  return selector(
+    opciones,
+    estado.dano[campo],
+    (v) => { estado.dano[campo] = v; refrescar(); },
+    mio ? "sin estado tuyo" : "sin estado del rival",
+  );
+}
+
 function selectorSubidas(quien) {
   const mio = quien === "mio";
   const campo = mio ? "boosts" : "rivalBoosts";
@@ -1315,6 +1362,16 @@ function pintaDano(miembro) {
   ));
   mandos.append(selectorSubidas("mio"));
   mandos.append(selectorSubidas("suyo"));
+  mandos.append(selectorEstado("mio"));
+  mandos.append(selectorEstado("suyo"));
+  // Solo cuando hay alguien que la lleve: un interruptor que no hace nada
+  // en el 99 % de los cálculos es ruido en una barra ya llena.
+  if (hayInicioLento(miembro, rival)) {
+    mandos.append(interruptor("Inicio Lento", estado.dano.slowStart, (v) => {
+      estado.dano.slowStart = v;
+      refrescar();
+    }));
+  }
   mandos.append(interruptor("Crítico", estado.dano.critical, (v) => {
     estado.dano.critical = v;
     refrescar();
@@ -1380,6 +1437,9 @@ async function calculaDano(miembro, rival) {
         rival_set: estado.dano.rivalSet,
         boosts: subidas(estado.dano.boosts),
         rival_boosts: subidas(estado.dano.rivalBoosts),
+        status: estado.dano.status || "none",
+        rival_status: estado.dano.rivalStatus || "none",
+        slow_start: estado.dano.slowStart,
         field: {
           weather: estado.dano.weather,
           screen: estado.dano.screen,
@@ -1696,6 +1756,9 @@ async function calculaContraElMeta(miembro, opciones) {
         top: estado.dano.top,
         boosts: subidas(estado.dano.boosts),
         rival_boosts: subidas(estado.dano.rivalBoosts),
+        status: estado.dano.status || "none",
+        rival_status: estado.dano.rivalStatus || "none",
+        slow_start: estado.dano.slowStart,
         field: {
           weather: estado.dano.weather,
           screen: estado.dano.screen,

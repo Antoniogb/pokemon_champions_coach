@@ -556,6 +556,64 @@ def test_las_subidas_del_rival_son_del_rival(cliente: TestClient) -> None:
     assert any(con_ataque[m] > normal["incoming"][m] for m in con_ataque)
 
 
+def test_el_estado_llega_hasta_el_calculo(cliente: TestClient) -> None:
+    """La quemadura parte los físicos y deja en paz los especiales."""
+    normal = _cruce(cliente)["outgoing"]
+    quemado = _cruce(cliente, status="brn")["outgoing"]
+
+    assert quemado["earthquake"] < normal["earthquake"]
+    assert quemado["dracometeor"] == normal["dracometeor"]
+
+
+def test_el_estado_del_rival_es_del_rival(cliente: TestClient) -> None:
+    normal = _cruce(cliente)
+    suyo = _cruce(cliente, rival_status="brn")
+
+    assert suyo["outgoing"] == normal["outgoing"], "quemarle a él no te quema a ti"
+    assert any(suyo["incoming"][m] < normal["incoming"][m] for m in suyo["incoming"])
+
+
+def test_comandar_sube_las_cuatro_stats_a_la_vez(cliente: TestClient) -> None:
+    """Dondozo con Tatsugiri al lado: +2 en todo, físico y especial."""
+    normal = _cruce(cliente)["outgoing"]
+    comandado = _cruce(cliente, boosts={"atk": 2, "def": 2, "spa": 2, "spd": 2})["outgoing"]
+
+    assert comandado["earthquake"] > normal["earthquake"]
+    assert comandado["dracometeor"] > normal["dracometeor"], "+2 también en el especial"
+
+
+def test_el_inicio_lento_se_puede_apagar_desde_la_api(cliente: TestClient) -> None:
+    def maximo(**extra: object) -> int:
+        datos = cliente.post(
+            "/api/matchup",
+            json={
+                "member": {
+                    "species": "regigigas",
+                    "ability": "slowstart",
+                    "moves": ["bodyslam"],
+                    "sp": {"atk": 32},
+                },
+                "rival": "incineroar",
+                **extra,
+            },
+        ).json()
+        return int(datos["outgoing"][0]["max"])
+
+    assert maximo() < maximo(slow_start=False), "por defecto cuenta: son los 5 primeros turnos"
+
+
+def test_un_estado_que_no_existe_se_rechaza(cliente: TestClient) -> None:
+    r = cliente.post(
+        "/api/matchup",
+        json={
+            "member": {"species": "garchomp", "moves": ["earthquake"]},
+            "rival": "incineroar",
+            "status": "maldito",
+        },
+    )
+    assert r.status_code == 422
+
+
 def test_una_etapa_imposible_se_rechaza(cliente: TestClient) -> None:
     """-6..+6 es todo lo que hay en el juego."""
     r = cliente.post(

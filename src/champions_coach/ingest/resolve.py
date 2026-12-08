@@ -60,6 +60,12 @@ class ResolvedRegulation:
     """TODOS los movimientos del master. Por lo mismo: si entra una especie
     nueva, entran con ella los movimientos que aprenda."""
 
+    all_abilities: dict[str, Any] = field(default_factory=dict)
+    """TODAS las habilidades del master. Por lo mismo, y aquí hacía falta: el
+    delta de M-A da de baja 129 habilidades, y el roster que manda no es el
+    suyo sino el del mod de Showdown, que sigue usándolas. Así Regigigas no
+    se queda sin Inicio Lento ni Zangoose sin Ímpetu Tóxico."""
+
     roster_source: str = ""
     """De dónde salió el roster, si no fue de la cadena de deltas.
 
@@ -213,5 +219,6 @@ def resolve_regulation(source: Source, regulation_id: str) -> ResolvedRegulation
         items=items,
         all_species=dict(master_roster),
         all_moves=dict(master_moves),
+        all_abilities=dict(master_abilities),
         all_items=dict(master_items),
     )

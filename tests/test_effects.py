@@ -23,6 +23,7 @@ from champions_coach.effects import (
     HABILIDADES_DEFENSA,
     OBJETOS_ATAQUE,
     OBJETOS_DEFENSA,
+    SIN_COTEJO,
     STAB_EXTRA,
     TIPO_DE_OBJETO,
     Efecto,
@@ -74,9 +75,26 @@ def test_las_habilidades_de_la_tabla_existen_y_dicen_lo_que_creemos(
 ) -> None:
     textos = descripciones(dex, "abilities")
     assert identificador in textos, f"{identificador} no existe en Champions"
+    if not efecto.evidencia:
+        assert identificador in SIN_COTEJO, (
+            f"{identificador} se ha quedado sin evidencia y no está en SIN_COTEJO. "
+            f"La BD dice: {textos[identificador]!r}"
+        )
+        return
     assert efecto.evidencia.lower() in textos[identificador].lower(), (
         f"{identificador} ya no dice {efecto.evidencia!r}: {textos[identificador]!r}"
     )
+
+
+def test_los_que_no_se_cotejan_son_exactamente_los_que_no_tienen_evidencia() -> None:
+    """Que la excusa y el hueco vayan siempre juntos.
+
+    Sin esto, `SIN_COTEJO` se convierte en el cajón donde acaba todo lo que
+    da guerra: basta con vaciar la evidencia y apuntar el id para que el
+    multiplicador deje de comprobarse sin que nadie se entere.
+    """
+    sin_evidencia = {i for i, e in [*OBJETOS, *HABILIDADES] if not e.evidencia}
+    assert sin_evidencia == SIN_COTEJO
 
 
 def test_los_objetos_de_tipo_existen_y_su_tipo_tambien(dex: SqliteDex) -> None:

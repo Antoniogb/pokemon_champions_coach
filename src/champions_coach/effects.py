@@ -39,6 +39,12 @@ class Efecto:
 
     Lo comprueba `test_effects.py` contra la BD: si el texto deja de estar,
     es que el efecto ha cambiado y el multiplicador puede haber caducado.
+
+    Vacío significa **que la BD no trae descripción de eso**, no que no se
+    haya mirado: diez habilidades del roster vienen sin `shortDesc` del
+    dataset. Para esas el multiplicador sale del motor de Showdown
+    (`data/abilities.ts`), y el test exige que la descripción siga vacía:
+    el día que aguas arriba la escriban, salta y pide la evidencia.
     """
 
     condicion: str = ""
@@ -147,7 +153,39 @@ HABILIDADES_ATAQUE: Final[dict[str, Efecto]] = {
     "ironfist": Efecto(1.2, "power", "Puño Férreo x1.2", "punch", "movimientos de puño"),
     "strongjaw": Efecto(1.5, "power", "Mandíbula Fuerte x1.5", "bite", "movimientos de mordisco"),
     "megalauncher": Efecto(1.5, "power", "Megadisparador x1.5", "pulse", "movimientos de pulso"),
-    "guts": Efecto(1.5, "attack", "Agallas x1.5", "1.5", "solo con estado alterado"),
+    "guts": Efecto(1.5, "attack", "Agallas x1.5", "1.5", "solo físicos y con estado"),
+    "hustle": Efecto(1.5, "attack", "Entusiasmo x1.5", "Attack is 1.5", "solo físicos"),
+    "solarpower": Efecto(
+        1.5, "attack", "Poder Solar x1.5", "Sp. Atk is 1.5", "solo especiales y con sol"
+    ),
+    # Transistor es x1.3 desde la novena (`chainModify([5325, 4096])`), no el
+    # x1.5 de la octava. El x1.3 exacto es 5325/4096, que es lo que se escribe
+    # aquí: redondear a 1.3 cambia el último punto de vida en algunos rolls.
+    "slowstart": Efecto(
+        0.5,
+        "attack",
+        "Inicio Lento x0.5",
+        "Attack and Speed are halved",
+        "solo físicos, los 5 primeros turnos",
+    ),
+    "transistor": Efecto(
+        5325 / 4096,
+        "attack",
+        "Transistor x1.3",
+        "multiplied by 1.3 while using an Electric-type attack",
+        "solo ataques Eléctricos",
+    ),
+    "dragonsmaw": Efecto(
+        1.5,
+        "attack",
+        "Mandíbula Dragón x1.5",
+        "multiplied by 1.5 while using a Dragon-type attack",
+        "solo ataques Dragón",
+    ),
+    # Ímpetu Tóxico es **x2 en Champions**, no el x1.5 de siempre: el mod lo
+    # reescribe en `data/mods/champions/abilities.ts`. Es el único de esta
+    # tabla que el mod cambia, y se habría colado sin mirarlo.
+    "toxicboost": Efecto(2.0, "power", "Ímpetu Tóxico x2", "", "solo físicos y envenenado"),
 }
 
 HABILIDADES_DEFENSA: Final[dict[str, Efecto]] = {
@@ -171,6 +209,13 @@ HABILIDADES_DEFENSA: Final[dict[str, Efecto]] = {
     "filter": Efecto(
         0.75, "final", "Filtro x0.75", "3/4 damage from supereffective", "solo si es supereficaz"
     ),
+    "marvelscale": Efecto(
+        1.5,
+        "defense",
+        "Escama Especial: Defensa x1.5",
+        "Defense is multiplied by 1.5",
+        "solo físicos y con estado",
+    ),
     "solidrock": Efecto(
         0.75,
         "final",
@@ -179,6 +224,18 @@ HABILIDADES_DEFENSA: Final[dict[str, Efecto]] = {
         "solo si es supereficaz",
     ),
 }
+
+SIN_COTEJO: Final[frozenset[str]] = frozenset({"toxicboost"})
+"""Los únicos que pueden llevar `evidencia` vacía, y por qué.
+
+Ímpetu Tóxico: la descripción del dataset dice x1.5, que es el valor normal,
+pero el mod de Champions lo reescribe a x2 en
+`data/mods/champions/abilities.ts`. Cotejar contra la descripción aquí sería
+peor que no cotejar: daría por bueno justo el número que **no** usamos.
+
+`test_effects.py` mantiene las dos listas en su sitio: nadie puede dejarse la
+evidencia en blanco sin pasar por aquí, ni apuntarse aquí teniéndola.
+"""
 
 STAB_EXTRA: Final[dict[str, float]] = {"adaptability": 2.0}
 """Habilidades que cambian el STAB. El normal es 1.5."""

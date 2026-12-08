@@ -406,11 +406,23 @@ def aplicar(
             if movimiento not in movimientos and movimiento in resuelta.all_moves:
                 movimientos[movimiento] = dict(resuelta.all_moves[movimiento])
 
+    # Lo mismo con las habilidades, que tenían el mismo agujero sin que se
+    # notara: el delta de M-A da de baja 129 y el roster de Showdown sigue
+    # repartiendo diez de ellas. Quedaban fuera de la tabla `abilities`, así
+    # que la app no sabía ni cómo se llama Inicio Lento ni qué hace.
+    habilidades = dict(resuelta.abilities)
+    for entrada in especies.values():
+        for habilidad in (entrada.get("abilities") or {}).values():
+            ident = to_id(str(habilidad))
+            if ident not in habilidades and ident in resuelta.all_abilities:
+                habilidades[ident] = dict(resuelta.all_abilities[ident])
+
     return replace(
         resuelta,
         species=especies,
         learnsets=aprendidos,
         moves=movimientos,
+        abilities=habilidades,
         roster_source=datos.describe(),
         banned_items=objetos_prohibidos(datos, regulacion_id, resuelta.all_items),
         item_rules_source=datos.describe(),

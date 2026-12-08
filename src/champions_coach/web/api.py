@@ -24,7 +24,7 @@ from champions_coach import __version__
 from champions_coach.advisor import POPULARITY_NAMES_ES, CandidateList, find_candidates
 from champions_coach.change import Change, ChangeReport, check_change, most_used_set
 from champions_coach.config import Config, load_config
-from champions_coach.damage import Campo, Combatiente, DamageResult, calculate
+from champions_coach.damage import Campo, Combatiente, DamageResult, Estado, calculate
 from champions_coach.db import DatabaseError, SqliteDex
 from champions_coach.ids import to_id
 from champions_coach.legality import LegalityReport, validate_team
@@ -273,6 +273,17 @@ class MatchupIn(BaseModel):
     rival_boosts: BoostsIn = BoostsIn()
     """Las suyas. Un -1 en `atk` es la Intimidación que le has metido."""
 
+    status: Estado = "none"
+    """Tu estado. Dispara Agallas, Ímpetu Tóxico y Escama Especial, y es el
+    único sitio desde el que se puede pedir el x0.5 de la quemadura."""
+    rival_status: Estado = "none"
+    """El suyo."""
+
+    slow_start: bool = True
+    """Si Inicio Lento sigue contando. Uno para los dos: lo lleva Regigigas y
+    nadie más, así que un Regigigas contra otro es el único caso en que
+    separarlo cambiaría algo."""
+
 
 class MetaDamageIn(BaseModel):
     """Un ataque contra lo que más se juega, o lo que el meta te hace a ti."""
@@ -293,6 +304,17 @@ class MetaDamageIn(BaseModel):
     """Las tuyas."""
     rival_boosts: BoostsIn = BoostsIn()
     """Las suyas. Un -1 en `atk` es la Intimidación que le has metido."""
+
+    status: Estado = "none"
+    """Tu estado. Dispara Agallas, Ímpetu Tóxico y Escama Especial, y es el
+    único sitio desde el que se puede pedir el x0.5 de la quemadura."""
+    rival_status: Estado = "none"
+    """El suyo."""
+
+    slow_start: bool = True
+    """Si Inicio Lento sigue contando. Uno para los dos: lo lleva Regigigas y
+    nadie más, así que un Regigigas contra otro es el único caso en que
+    separarlo cambiaría algo."""
     top: int = Field(default=12, ge=1, le=300)
     """Cuántos del meta mirar. El tope da para todos los que tienen partidas
     (287 en M-C), porque el coste es lineal y pequeño: son consultas a una
@@ -928,8 +950,20 @@ def get_app(config: Config | None = None) -> FastAPI:
             dobles=entrada.field.doubles,
         )
         textos = {**dex.short_descs("items"), **dex.short_descs("abilities")}
-        yo = Combatiente(set=entrada.member, species=mia, etapas=entrada.boosts.etapas())
-        el = Combatiente(set=set_rival, species=suya, etapas=entrada.rival_boosts.etapas())
+        yo = Combatiente(
+            set=entrada.member,
+            species=mia,
+            etapas=entrada.boosts.etapas(),
+            estado=entrada.status,
+            inicio_lento=entrada.slow_start,
+        )
+        el = Combatiente(
+            set=set_rival,
+            species=suya,
+            etapas=entrada.rival_boosts.etapas(),
+            estado=entrada.rival_status,
+            inicio_lento=entrada.slow_start,
+        )
 
         avisos: list[str] = []
 
@@ -1044,12 +1078,24 @@ def get_app(config: Config | None = None) -> FastAPI:
         textos = {**dex.short_descs("items"), **dex.short_descs("abilities")}
         nombres = dex.display_names("species")
         nombres_mov = dex.display_names("moves")
-        yo = Combatiente(set=entrada.member, species=mia, etapas=entrada.boosts.etapas())
+        yo = Combatiente(
+            set=entrada.member,
+            species=mia,
+            etapas=entrada.boosts.etapas(),
+            estado=entrada.status,
+            inicio_lento=entrada.slow_start,
+        )
 
         avisos: list[str] = []
         objetivos = []
         for suyo, especie, _uso in _rivales(entrada.rivals, entrada.top):
-            el = Combatiente(set=suyo, species=especie, etapas=entrada.rival_boosts.etapas())
+            el = Combatiente(
+                set=suyo,
+                species=especie,
+                etapas=entrada.rival_boosts.etapas(),
+                estado=entrada.rival_status,
+                inicio_lento=entrada.slow_start,
+            )
 
             if saliente:
                 assert movimiento is not None
