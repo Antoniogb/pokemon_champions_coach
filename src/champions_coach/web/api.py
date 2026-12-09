@@ -26,6 +26,7 @@ from champions_coach.change import Change, ChangeReport, check_change, most_used
 from champions_coach.config import Config, load_config
 from champions_coach.damage import Campo, Combatiente, DamageResult, Estado, calculate
 from champions_coach.db import DatabaseError, SqliteDex
+from champions_coach.idioma import POR_DEFECTO, Idioma, Nombres
 from champions_coach.ids import to_id
 from champions_coach.legality import LegalityReport, validate_team
 from champions_coach.meta import MetaStats
@@ -67,7 +68,19 @@ de `app.js`.
 """
 
 
-class PasteIn(BaseModel):
+class ConIdioma(BaseModel):
+    """Base de todo lo que la página pide y lleva nombres en la respuesta.
+
+    El idioma viaja en cada petición y no en una sesión ni en un ajuste
+    del servidor: el mismo proceso sirve la página en español y exporta
+    el paste en inglés, y en el navegador (Pyodide) no hay sesión que
+    valga. Por defecto, inglés, que es como está escrita la BD.
+    """
+
+    idioma: Idioma = POR_DEFECTO
+
+
+class PasteIn(ConIdioma):
     """Lo que manda la página: un paste y poco más."""
 
     paste: str = Field(min_length=1, description="Equipo en formato Showdown")
@@ -206,12 +219,22 @@ class DexOut(BaseModel):
     types: tuple[NamedOut, ...]
     categories: tuple[NamedOut, ...]
     natures: tuple[NatureOut, ...]
+    move_names: dict[str, str]
+    """Identificador -> nombre de **todos** los movimientos, no solo los que
+    aprende alguien en concreto.
+
+    El editor pide los movimientos de cada especie por separado, así que
+    un movimiento que la especie no aprende —uno que venga de un paste y
+    sea ilegal, por ejemplo— no tenía nombre que enseñar y salía el
+    identificador pelado (`knockoff`). Son 520 pares, unos 13 KB.
+    """
+
     limits: dict[str, int]
     formula: FormulaOut
     features: tuple[str, ...] = CAPACIDADES
 
 
-class TeamIn(BaseModel):
+class TeamIn(ConIdioma):
     """Un equipo ya montado en el editor, sin pasar por el paste."""
 
     team: Team
@@ -251,7 +274,7 @@ class FieldIn(BaseModel):
     critical: bool = False
 
 
-class MatchupIn(BaseModel):
+class MatchupIn(ConIdioma):
     """Un miembro del equipo contra un rival."""
 
     member: PokemonSet
@@ -285,7 +308,7 @@ class MatchupIn(BaseModel):
     separarlo cambiaría algo."""
 
 
-class MetaDamageIn(BaseModel):
+class MetaDamageIn(ConIdioma):
     """Un ataque contra lo que más se juega, o lo que el meta te hace a ti."""
 
     member: PokemonSet
@@ -454,7 +477,7 @@ class MatchupOut(BaseModel):
     unmodelled: tuple[str, ...]
 
 
-class SpeedsIn(BaseModel):
+class SpeedsIn(ConIdioma):
     """Tu equipo contra el meta, por velocidad."""
 
     team: Team
@@ -493,7 +516,7 @@ class SpeedsOut(BaseModel):
     trick_room: bool
 
 
-class PreviewIn(BaseModel):
+class PreviewIn(ConIdioma):
     """Tus seis contra los seis del rival, para el team preview."""
 
     team: Team
@@ -753,7 +776,18 @@ def get_app(config: Config | None = None) -> FastAPI:
             )
         return elegidos
 
-    def _analisis(equipo: Team, avisos: tuple[str, ...], top: int) -> Analysis:
+    def _nombres(idioma: Idioma) -> Nombres:
+        """Los cuatro mapas de nombres, para los textos que se leen."""
+        return Nombres(
+            species=dex.display_names("species", idioma),
+            moves=dex.display_names("moves", idioma),
+            items=dex.display_names("items", idioma),
+            abilities=dex.display_names("abilities", idioma),
+        )
+
+    def _analisis(
+        equipo: Team, avisos: tuple[str, ...], top: int, idioma: Idioma = POR_DEFECTO
+    ) -> Analysis:
         roles = role_report(equipo, dex=dex)
         candidatos = []
         for hueco in roles.missing[:MAX_ROLES_CON_CANDIDATOS]:
@@ -771,6 +805,7 @@ def get_app(config: Config | None = None) -> FastAPI:
                 dex=dex,
                 today=date.today(),
                 roster_regulation=dex.roster_regulation(),
+                names=_nombres(idioma),
             ),
             types=type_report(equipo, dex),
             roles=roles,
@@ -782,25 +817,31 @@ def get_app(config: Config | None = None) -> FastAPI:
     @app.post("/api/analyze")
     async def analyze(entrada: PasteIn) -> Analysis:
         equipo, avisos = _parse(entrada.paste, regulacion, dex)
-        return _analisis(equipo, avisos, entrada.top)
+        return _analisis(equipo, avisos, entrada.top, entrada.idioma)
 
     @app.get("/api/dex")
-    async def catalogo() -> DexOut:
+    async def catalogo(idioma: Idioma = POR_DEFECTO) -> DexOut:
         """Lo que el editor carga una vez: todo lo que se puede elegir.
 
         Si solo se ofrece lo legal, no se puede montar un equipo ilegal. Es
         la misma idea que `find_candidates`, aplicada a la interfaz.
+
+        El sprite se pide con el nombre **inglés** aunque la página vaya en
+        español: los ficheros de Showdown se llaman `charizard-megay.png`,
+        y con el nombre traducido no habría imagen. Por eso hay dos mapas,
+        y por eso los hay en todos los sitios que pintan un sprite.
         """
         usos = {e.species_id: e.usage for e in stats.all_entries()} if stats.available else {}
-        nombres = dex.display_names("species")
-        habilidades = dex.display_names("abilities")
+        nombres_en = dex.display_names("species")
+        nombres = dex.display_names("species", idioma)
+        habilidades = dex.display_names("abilities", idioma)
         especies = []
         for especie in dex.all_species():
             especies.append(
                 SpeciesOut(
                     id=especie.id,
                     name=nombres.get(especie.id, especie.name),
-                    sprite=sprite_url(nombres.get(especie.id, especie.name)),
+                    sprite=sprite_url(nombres_en.get(especie.id, especie.name)),
                     types=especie.types,
                     types_es=tuple(TYPE_NAMES_ES.get(t, t) for t in especie.types),
                     abilities=especie.abilities,
@@ -814,14 +855,21 @@ def get_app(config: Config | None = None) -> FastAPI:
         especies.sort(key=lambda e: (-(e.usage or 0.0), e.name))
         objetos = [
             NamedOut(id=i, name=n)
-            for i, n in sorted(dex.display_names("items").items(), key=lambda kv: kv[1])
+            for i, n in sorted(dex.display_names("items", idioma).items(), key=lambda kv: kv[1])
         ]
+        nombres_nat = dex.display_names("natures", idioma)
         naturalezas = [
-            NatureOut(id=clave, name=clave.capitalize(), up=sube, down=baja)
+            NatureOut(
+                id=clave,
+                name=nombres_nat.get(clave, clave.capitalize()),
+                up=sube,
+                down=baja,
+            )
             for clave, (sube, baja) in sorted(NATURES.items())
         ]
         return DexOut(
             regulation=regulacion.id,
+            move_names=dex.display_names("moves", idioma),
             species=tuple(especies),
             items=tuple(objetos),
             types=tuple(NamedOut(id=t, name=TYPE_NAMES_ES[t]) for t in TYPES),
@@ -843,7 +891,7 @@ def get_app(config: Config | None = None) -> FastAPI:
         )
 
     @app.get("/api/species/{species_id}/options")
-    async def opciones(species_id: str) -> OptionsOut:
+    async def opciones(species_id: str, idioma: Idioma = POR_DEFECTO) -> OptionsOut:
         """Lo que esa especie puede llevar, con lo que lleva la gente.
 
         Lo *puede* lo dice el dex (learnset, habilidades); lo *lleva* lo dicen
@@ -872,7 +920,7 @@ def get_app(config: Config | None = None) -> FastAPI:
                 naturalezas[clave] = naturalezas.get(clave, 0.0) + opcion.rate
                 vistos += opcion.rate
 
-        nombres = dex.display_names("moves")
+        nombres = dex.display_names("moves", idioma)
         aprendidos = []
         for fila in dex.learnset_details(resuelto):
             identificador = str(fila["id"])
@@ -1001,11 +1049,11 @@ def get_app(config: Config | None = None) -> FastAPI:
             # De lo que más quita a lo que menos: es el orden en que se mira.
             return tuple(sorted(salida, key=lambda h: -h.max))
 
-        nombres_mov = dex.display_names("moves")
+        nombres_mov = dex.display_names("moves", entrada.idioma)
         etiquetas = {
-            **dex.display_names("items"),
-            **dex.display_names("abilities"),
-            **{clave: clave.capitalize() for clave in NATURES},
+            **dex.display_names("items", entrada.idioma),
+            **dex.display_names("abilities", entrada.idioma),
+            **dex.display_names("natures", entrada.idioma),
         }
         resumen = " · ".join(
             etiquetas.get(x, x) for x in (set_rival.item, set_rival.ability, set_rival.nature) if x
@@ -1014,7 +1062,7 @@ def get_app(config: Config | None = None) -> FastAPI:
         su_velocidad, sus_mods = final_speed(set_rival, suya, weather=entrada.field.weather)
         return MatchupOut(
             rival=rival_id,
-            rival_name=dex.display_names("species").get(rival_id, suya.name),
+            rival_name=dex.display_names("species", entrada.idioma).get(rival_id, suya.name),
             rival_set=set_rival,
             rival_has_stats=bool(del_meta.moves),
             using_meta_set=entrada.rival_set is None,
@@ -1076,8 +1124,9 @@ def get_app(config: Config | None = None) -> FastAPI:
             dobles=entrada.field.doubles,
         )
         textos = {**dex.short_descs("items"), **dex.short_descs("abilities")}
-        nombres = dex.display_names("species")
-        nombres_mov = dex.display_names("moves")
+        nombres_en = dex.display_names("species")
+        nombres = dex.display_names("species", entrada.idioma)
+        nombres_mov = dex.display_names("moves", entrada.idioma)
         yo = Combatiente(
             set=entrada.member,
             species=mia,
@@ -1124,7 +1173,7 @@ def get_app(config: Config | None = None) -> FastAPI:
                 MetaHitOut(
                     species=especie.id,
                     name=nombre,
-                    sprite=sprite_url(nombre),
+                    sprite=sprite_url(nombres_en.get(especie.id, especie.name)),
                     move=usado.id,
                     move_name=nombres_mov.get(usado.id, usado.name),
                     move_type=usado.type,
@@ -1169,7 +1218,8 @@ def get_app(config: Config | None = None) -> FastAPI:
         lado, la parálisis la sufres tú). Al rival solo se le aplica lo que
         lleva en su set, el Pañuelo, porque de lo demás no sabemos nada.
         """
-        nombres = dex.display_names("species")
+        nombres_en = dex.display_names("species")
+        nombres = dex.display_names("species", entrada.idioma)
         mios = []
         for miembro in entrada.team.members:
             especie = dex.get_species(miembro.species)
@@ -1192,7 +1242,7 @@ def get_app(config: Config | None = None) -> FastAPI:
                 SpeedRowOut(
                     species=linea.species,
                     name=linea.name,
-                    sprite=sprite_url(linea.name),
+                    sprite=sprite_url(nombres_en.get(linea.species, linea.name)),
                     speed=linea.speed,
                     base_speed=linea.base_speed,
                     mine=linea.mine,
@@ -1243,8 +1293,9 @@ def get_app(config: Config | None = None) -> FastAPI:
             bring=entrada.bring,
         )
 
-        nombres = dex.display_names("species")
-        nombres_mov = dex.display_names("moves")
+        nombres_en = dex.display_names("species")
+        nombres = dex.display_names("species", entrada.idioma)
+        nombres_mov = dex.display_names("moves", entrada.idioma)
 
         def golpe(g: Golpe | None) -> PreviewHitOut | None:
             if g is None:
@@ -1263,7 +1314,7 @@ def get_app(config: Config | None = None) -> FastAPI:
                 PreviewSlotOut(
                     species=p.species,
                     name=nombres.get(p.species, por_id[p.species].name),
-                    sprite=sprite_url(nombres.get(p.species, por_id[p.species].name)),
+                    sprite=sprite_url(nombres_en.get(p.species, por_id[p.species].name)),
                     wins=p.wins,
                     losses=p.losses,
                     evens=p.evens,
@@ -1276,7 +1327,7 @@ def get_app(config: Config | None = None) -> FastAPI:
                 SpeciesOut(
                     id=especie.id,
                     name=nombres.get(especie.id, especie.name),
-                    sprite=sprite_url(nombres.get(especie.id, especie.name)),
+                    sprite=sprite_url(nombres_en.get(especie.id, especie.name)),
                     types=especie.types,
                     types_es=tuple(TYPE_NAMES_ES.get(x, x) for x in especie.types),
                     abilities=especie.abilities,
@@ -1315,7 +1366,7 @@ def get_app(config: Config | None = None) -> FastAPI:
     @app.post("/api/analyze-team")
     async def analizar_equipo(entrada: TeamIn) -> Analysis:
         """Analiza un equipo que viene del editor, sin pasar por el paste."""
-        return _analisis(entrada.team, (), entrada.top)
+        return _analisis(entrada.team, (), entrada.top, entrada.idioma)
 
     @app.post("/api/team-guide")
     async def guia_del_equipo(entrada: TeamIn) -> GuideOut:
@@ -1329,10 +1380,15 @@ def get_app(config: Config | None = None) -> FastAPI:
         tipos = type_report(entrada.team, dex)
         informe = synergy_report(entrada.team, dex, stats, roles=roles)
 
-        nombres = dex.display_names("species")
+        nombres_en = dex.display_names("species")
+        nombres = dex.display_names("species", entrada.idioma)
 
         def nombre(species: str) -> str:
             return nombres.get(species, species)
+
+        def sprite(species: str) -> str:
+            """El sprite va con el nombre inglés; ver `catalogo`."""
+            return sprite_url(nombres_en.get(species, species))
 
         def tipos_de(species: str) -> tuple[str, ...]:
             especie = dex.get_species(species)
@@ -1346,7 +1402,7 @@ def get_app(config: Config | None = None) -> FastAPI:
                     member=m.member,
                     species=m.species,
                     name=nombre(m.species),
-                    sprite=sprite_url(nombre(m.species)),
+                    sprite=sprite(m.species),
                     types=tipos_de(m.species),
                     roles_es=m.roles_es,
                     speed=m.speed,
@@ -1364,8 +1420,8 @@ def get_app(config: Config | None = None) -> FastAPI:
                     b=p.b,
                     name_a=nombre(p.species_a),
                     name_b=nombre(p.species_b),
-                    sprite_a=sprite_url(nombre(p.species_a)),
-                    sprite_b=sprite_url(nombre(p.species_b)),
+                    sprite_a=sprite(p.species_a),
+                    sprite_b=sprite(p.species_b),
                     a_covers_b=p.a_covers_b,
                     b_covers_a=p.b_covers_a,
                     shared=p.shared,
@@ -1415,6 +1471,7 @@ def get_app(config: Config | None = None) -> FastAPI:
                 regulacion,
                 top=entrada.top,
                 today=date.today(),
+                names=_nombres(entrada.idioma),
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc

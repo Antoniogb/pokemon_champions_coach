@@ -44,6 +44,17 @@ class Dex(Protocol):
         """
         ...
 
+    def resolve_name(self, table: str, name: str) -> str | None:
+        """El identificador de una cosa a partir de un nombre escrito.
+
+        Igual que `resolve_species` pero para movimientos, objetos,
+        habilidades y naturalezas, y **en cualquiera de los dos idiomas**:
+        un paste con `- Rayo` tiene que acabar en `thunderbolt` o el
+        equipo entra con un movimiento que no existe. `None` si no hay
+        nada que se le parezca.
+        """
+        ...
+
     def learns(self, species_id: str, move_id: str) -> bool | None:
         """¿Aprende esa especie ese movimiento? `None` si no hay learnset."""
         ...

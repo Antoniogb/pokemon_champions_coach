@@ -28,6 +28,8 @@ from champions_coach.config import Config, ConfigError, load_config
 from champions_coach.ingest import showdown
 from champions_coach.ingest.build import BuildError, build_database
 from champions_coach.ingest.checks import DEFAULT_THRESHOLDS, Thresholds, run_checks
+from champions_coach.ingest.nombres import NombresError, NombresEs
+from champions_coach.ingest.nombres import descargar as descargar_nombres
 from champions_coach.ingest.resolve import (
     ResolvedRegulation,
     ResolveError,
@@ -204,9 +206,7 @@ def _con_showdown(
         resumen.append(
             f"  AVISO: sin learnset, todos sus sets saldrán ilegales: {', '.join(mudas)}"
         )
-    resumen.append(
-        f"  objetos prohibidos: {', '.join(sorted(nueva.banned_items)) or 'ninguno'}"
-    )
+    resumen.append(f"  objetos prohibidos: {', '.join(sorted(nueva.banned_items)) or 'ninguno'}")
     # La banlist mezcla especies y objetos. Hoy no trae otra cosa, pero si un
     # día prohíben un movimiento se iría a la basura sin que nadie se entere,
     # que es justo lo que llevaba pasando con los objetos.
@@ -230,6 +230,7 @@ def pull(
     thresholds: Thresholds = DEFAULT_THRESHOLDS,
     usage: UsageSnapshot | None = None,
     datos_showdown: showdown.DatosShowdown | None = None,
+    nombres: NombresEs | None = None,
 ) -> tuple[Path, list[str]]:
     """Hace la ingesta entera. Devuelve el snapshot y las líneas del resumen."""
     regulacion = (regulation_id or config.regulation).lower()
@@ -257,9 +258,17 @@ def pull(
     else:
         resumen.append("uso: sin estadísticas (meta_report no podrá decir nada)")
 
+    if nombres is not None:
+        resumen.append(
+            f"español: {len(nombres.moves)} movimientos, {len(nombres.abilities)} "
+            f"habilidades, {len(nombres.items)} objetos, de {nombres.fuente}"
+        )
+    else:
+        resumen.append("español: sin nombres (la app se queda en inglés)")
+
     destino = snapshot_path(config.sqlite_path.parent / SNAPSHOTS_DIRNAME, resuelta.regulation_id)
     try:
-        build_database(resuelta, destino, extras, usage)
+        build_database(resuelta, destino, extras, usage, nombres)
     except (BuildError, OSError) as exc:
         raise PullError(f"no se ha podido construir la BD: {exc}") from exc
 
@@ -389,6 +398,18 @@ def main(argv: list[str] | None = None) -> int:
     elif args.offline:
         print("modo offline: no se descargan estadísticas de uso")
 
+    # Los nombres en español son cosméticos: si PokéAPI se cae, la BD se
+    # construye igual y la app se queda en inglés. No merece tirar un pull.
+    nombres_es: NombresEs | None = None
+    if not args.offline:
+        print("descargando los nombres en español de PokéAPI...")
+        try:
+            nombres_es = descargar_nombres()
+        except NombresError as exc:
+            print(f"AVISO: sin nombres en español, la app se queda en inglés ({exc})")
+    else:
+        print("modo offline: no se descargan los nombres en español")
+
     try:
         _, resumen = pull(
             config,
@@ -397,6 +418,7 @@ def main(argv: list[str] | None = None) -> int:
             activate=not args.no_activate,
             usage=estadisticas,
             datos_showdown=datos_showdown,
+            nombres=nombres_es,
         )
     except PullError as exc:
         print(f"\npull ABORTADO:\n{exc}", file=sys.stderr)

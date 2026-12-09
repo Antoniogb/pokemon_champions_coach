@@ -12,12 +12,14 @@ from pathlib import Path
 from typing import Any, Final
 
 from champions_coach.ids import to_id
+from champions_coach.ingest.nombres import NombresEs
 from champions_coach.ingest.resolve import ResolvedRegulation
 from champions_coach.ingest.usage import UsageSnapshot
 
-SCHEMA_VERSION: Final = 5
+SCHEMA_VERSION: Final = 6
 """2: tablas de uso del meta (RF-08). 3: objetos ilegales, solo por el nombre.
-4: `species.mega_of`, de qué forma sale cada Mega."""
+4: `species.mega_of`, de qué forma sale cada Mega. 6: `name_es` en todo lo
+que tiene nombre, para poder enseñar la app en español."""
 
 SCHEMA: Final = """
 PRAGMA journal_mode = DELETE;
@@ -30,6 +32,10 @@ CREATE TABLE meta (
 CREATE TABLE species (
     id            TEXT PRIMARY KEY,
     name          TEXT NOT NULL,
+    -- Nombre en espanol, de PokeAPI (ingest/nombres.py). NULL = no se sabe o
+    -- es el mismo que el ingles, que es lo normal: de las 1025 especies solo
+    -- 21 cambian de nombre al pasar al espanol.
+    name_es       TEXT,
     dex_number    INTEGER,
     form          TEXT,
     weight_kg     REAL,
@@ -61,6 +67,7 @@ CREATE TABLE species_abilities (
 CREATE TABLE moves (
     id         TEXT PRIMARY KEY,
     name       TEXT NOT NULL,
+    name_es    TEXT,
     type       TEXT NOT NULL,
     category   TEXT NOT NULL,
     power      INTEGER NOT NULL DEFAULT 0,
@@ -80,12 +87,14 @@ CREATE TABLE learnsets (
 CREATE TABLE abilities (
     id         TEXT PRIMARY KEY,
     name       TEXT NOT NULL,
+    name_es    TEXT,
     short_desc TEXT
 );
 
 CREATE TABLE items (
     id             TEXT PRIMARY KEY,
     name           TEXT NOT NULL,
+    name_es        TEXT,
     short_desc     TEXT,
     mega_stone_for TEXT,
     -- 0 = no esta en la lista de la regulacion. Se guarda igual porque su
@@ -103,6 +112,7 @@ CREATE TABLE type_chart (
 CREATE TABLE natures (
     id          TEXT PRIMARY KEY,
     name        TEXT NOT NULL,
+    name_es     TEXT,
     increased   TEXT,
     decreased   TEXT,
     replaced_by TEXT
@@ -112,6 +122,11 @@ CREATE TABLE natures (
 CREATE TABLE usage (
     species_id TEXT PRIMARY KEY,
     name       TEXT NOT NULL,
+    -- El nombre de Smogon traducido. Va aqui y no se deduce al vuelo porque
+    -- `display_names` prefiere este sobre el del dataset (Charizard-Mega-Y
+    -- en vez de Mega Charizard Y), y el espanol tiene que seguir el mismo
+    -- camino o cambiaria de nombre al cambiar de idioma.
+    name_es    TEXT,
     rank       INTEGER NOT NULL,
     usage      REAL NOT NULL,
     raw_count  INTEGER NOT NULL DEFAULT 0,
@@ -169,13 +184,16 @@ def build_database(
     target: Path,
     extras: dict[str, Any],
     usage: UsageSnapshot | None = None,
+    nombres: NombresEs | None = None,
 ) -> None:
     """Escribe la BD en `target`, que **no** debe existir.
 
     `extras` trae `effectiveness` y `natures` tal y como vienen del dataset.
     `usage` es opcional: sin estadísticas la BD vale igual, solo que
-    `meta_report` no podrá decir nada (y lo dirá).
+    `meta_report` no podrá decir nada (y lo dirá). `nombres` también: sin
+    ellos la BD se queda en inglés y la app no ofrece cambiar de idioma.
     """
+    nombres = nombres if nombres is not None else NombresEs()
     if target.exists():
         raise BuildError(f"{target} ya existe: la ingesta siempre escribe en un fichero nuevo")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -183,14 +201,14 @@ def build_database(
     conexion = sqlite3.connect(target)
     try:
         conexion.executescript(SCHEMA)
-        _insert_species(conexion, resolved)
-        _insert_moves(conexion, resolved)
-        _insert_abilities_items(conexion, resolved)
+        _insert_species(conexion, resolved, nombres)
+        _insert_moves(conexion, resolved, nombres)
+        _insert_abilities_items(conexion, resolved, nombres)
         _insert_type_chart(conexion, extras.get("effectiveness"))
-        _insert_natures(conexion, extras.get("natures"))
+        _insert_natures(conexion, extras.get("natures"), nombres)
         _insert_meta(conexion, resolved, extras)
         if usage is not None:
-            _insert_usage(conexion, usage)
+            _insert_usage(conexion, usage, nombres)
         conexion.commit()
     except Exception:
         conexion.close()
@@ -201,7 +219,9 @@ def build_database(
             conexion.close()
 
 
-def _insert_species(conexion: sqlite3.Connection, resolved: ResolvedRegulation) -> None:
+def _insert_species(
+    conexion: sqlite3.Connection, resolved: ResolvedRegulation, nombres: NombresEs
+) -> None:
     filas = []
     tipos = []
     habilidades = []
@@ -210,11 +230,14 @@ def _insert_species(conexion: sqlite3.Connection, resolved: ResolvedRegulation) 
         stats = datos.get("baseStats") or {}
         if not stats:
             raise BuildError(f"{species_id} no tiene baseStats")
+        nombre = str(datos.get("name") or species_id)
+        dex_number = _int(datos.get("dexNumber"))
         filas.append(
             (
                 species_id,
-                str(datos.get("name") or species_id),
-                _int(datos.get("dexNumber")),
+                nombre,
+                nombres.de_especie(nombre, dex_number or None),
+                dex_number,
                 datos.get("form"),
                 float(datos["weightKg"])
                 if isinstance(datos.get("weightKg"), int | float)
@@ -233,9 +256,9 @@ def _insert_species(conexion: sqlite3.Connection, resolved: ResolvedRegulation) 
             learnsets.append((species_id, move_id))
 
     conexion.executemany(
-        "INSERT INTO species (id, name, dex_number, form, weight_kg, can_evolve, "
-        "required_item, mega_of, hp, atk, defense, spa, spd, spe) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO species (id, name, name_es, dex_number, form, weight_kg, "
+        "can_evolve, required_item, mega_of, hp, atk, defense, spa, spd, spe) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         filas,
     )
     conexion.executemany("INSERT INTO species_types VALUES (?, ?, ?)", tipos)
@@ -243,11 +266,14 @@ def _insert_species(conexion: sqlite3.Connection, resolved: ResolvedRegulation) 
     conexion.executemany("INSERT INTO learnsets VALUES (?, ?)", learnsets)
 
 
-def _insert_moves(conexion: sqlite3.Connection, resolved: ResolvedRegulation) -> None:
+def _insert_moves(
+    conexion: sqlite3.Connection, resolved: ResolvedRegulation, nombres: NombresEs
+) -> None:
     filas = [
         (
             move_id,
             str(datos.get("name") or move_id),
+            nombres.moves.get(move_id),
             to_id(str(datos.get("type") or "")),
             str(datos.get("category") or "Status").lower(),
             _int(datos.get("power")),
@@ -260,17 +286,24 @@ def _insert_moves(conexion: sqlite3.Connection, resolved: ResolvedRegulation) ->
         for move_id, datos in resolved.moves.items()
     ]
     conexion.executemany(
-        "INSERT INTO moves (id, name, type, category, power, accuracy, pp, priority, "
-        "target, short_desc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO moves (id, name, name_es, type, category, power, accuracy, pp, "
+        "priority, target, short_desc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         filas,
     )
 
 
-def _insert_abilities_items(conexion: sqlite3.Connection, resolved: ResolvedRegulation) -> None:
+def _insert_abilities_items(
+    conexion: sqlite3.Connection, resolved: ResolvedRegulation, nombres: NombresEs
+) -> None:
     conexion.executemany(
-        "INSERT INTO abilities VALUES (?, ?, ?)",
+        "INSERT INTO abilities (id, name, name_es, short_desc) VALUES (?, ?, ?, ?)",
         [
-            (ability_id, str(datos.get("name") or ability_id), datos.get("shortDesc"))
+            (
+                ability_id,
+                str(datos.get("name") or ability_id),
+                nombres.abilities.get(ability_id),
+                datos.get("shortDesc"),
+            )
             for ability_id, datos in resolved.abilities.items()
         ],
     )
@@ -285,12 +318,17 @@ def _insert_abilities_items(conexion: sqlite3.Connection, resolved: ResolvedRegu
             (
                 item_id,
                 str(datos.get("name") or item_id),
+                nombres.items.get(item_id),
                 datos.get("shortDesc"),
                 para,
                 1 if item_id in legales else 0,
             )
         )
-    conexion.executemany("INSERT INTO items VALUES (?, ?, ?, ?, ?)", filas)
+    conexion.executemany(
+        "INSERT INTO items (id, name, name_es, short_desc, mega_stone_for, legal) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        filas,
+    )
 
 
 def _insert_type_chart(conexion: sqlite3.Connection, effectiveness: Any) -> None:
@@ -307,23 +345,30 @@ def _insert_type_chart(conexion: sqlite3.Connection, effectiveness: Any) -> None
     conexion.executemany("INSERT INTO type_chart VALUES (?, ?, ?)", filas)
 
 
-def _insert_natures(conexion: sqlite3.Connection, natures: Any) -> None:
+def _insert_natures(conexion: sqlite3.Connection, natures: Any, nombres: NombresEs) -> None:
     if not isinstance(natures, dict) or not natures:
         raise BuildError("falta stat-alignments.json o no es un objeto")
     filas = [
         (
             to_id(nature_id),
             str(datos.get("name") or nature_id),
+            nombres.natures.get(to_id(nature_id)),
             datos.get("increasedStat"),
             datos.get("decreasedStat"),
             datos.get("replacedBy"),
         )
         for nature_id, datos in natures.items()
     ]
-    conexion.executemany("INSERT INTO natures VALUES (?, ?, ?, ?, ?)", filas)
+    conexion.executemany(
+        "INSERT INTO natures (id, name, name_es, increased, decreased, replaced_by) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        filas,
+    )
 
 
-def _insert_usage(conexion: sqlite3.Connection, snapshot: UsageSnapshot) -> None:
+def _insert_usage(
+    conexion: sqlite3.Connection, snapshot: UsageSnapshot, nombres: NombresEs
+) -> None:
     """Vuelca un mes de estadísticas. Solo lo que el roster reconoce.
 
     Las estadísticas pueden traer Pokémon de otra regulación (son de un mes
@@ -331,6 +376,12 @@ def _insert_usage(conexion: sqlite3.Connection, snapshot: UsageSnapshot) -> None
     ilegales, así que se descarta y se cuenta.
     """
     legales = {str(fila[0]) for fila in conexion.execute("SELECT id FROM species")}
+    # El numero de dex sale de `species`, que ya esta escrita: hace falta para
+    # traducir el nombre de Smogon sin volver a mirar el dataset.
+    dex_numbers = {
+        str(fila[0]): int(fila[1]) if fila[1] else None
+        for fila in conexion.execute("SELECT id, dex_number FROM species")
+    }
     filas: list[tuple[Any, ...]] = []
     opciones: list[tuple[Any, ...]] = []
     companeros: list[tuple[Any, ...]] = []
@@ -344,6 +395,7 @@ def _insert_usage(conexion: sqlite3.Connection, snapshot: UsageSnapshot) -> None
             (
                 entrada.species_id,
                 entrada.name,
+                nombres.de_especie(entrada.name, dex_numbers.get(entrada.species_id)),
                 posicion,
                 entrada.usage,
                 entrada.raw_count,
@@ -365,7 +417,11 @@ def _insert_usage(conexion: sqlite3.Connection, snapshot: UsageSnapshot) -> None
             if counter in legales
         )
 
-    conexion.executemany("INSERT INTO usage VALUES (?, ?, ?, ?, ?, ?)", filas)
+    conexion.executemany(
+        "INSERT INTO usage (species_id, name, name_es, rank, usage, raw_count, weight) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        filas,
+    )
     conexion.executemany("INSERT INTO usage_options VALUES (?, ?, ?, ?)", opciones)
     conexion.executemany("INSERT INTO usage_teammates VALUES (?, ?, ?)", companeros)
     conexion.executemany("INSERT INTO usage_counters VALUES (?, ?, ?, ?)", counters)

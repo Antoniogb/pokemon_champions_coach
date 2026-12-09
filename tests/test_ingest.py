@@ -12,6 +12,7 @@ import pytest
 from champions_coach.config import Config
 from champions_coach.ingest.build import BuildError, build_database
 from champions_coach.ingest.checks import Thresholds, run_checks
+from champions_coach.ingest.nombres import NombresEs
 from champions_coach.ingest.pull import PullError, _formatos_de_uso, pull, snapshot_path
 from champions_coach.ingest.resolve import ResolveError, load_chain, resolve_regulation
 from champions_coach.ingest.showdown import DatosShowdown
@@ -231,7 +232,23 @@ def test_delta_con_forma_rara(tmp_path: Path) -> None:
 # --- Construcción ---------------------------------------------------------
 
 
-def construir(tmp_path: Path, destino: Path | None = None) -> Path:
+NOMBRES_ES = NombresEs(
+    moves={"earthquake": "Terremoto", "protect": "Proteccion"},
+    abilities={"intimidate": "Intimidacion"},
+    items={"lifeorb": "Vidasfera"},
+    natures={"nat0": "Natilla"},
+    # El dex de todas las especies del fixture es 1. Se traduce solo garchomp
+    # para poder comprobar que lo que no tiene traduccion se queda en ingles.
+    species={1: "Colmilargo"},
+    species_en={1: "Garchomp"},
+    fuente="fixture",
+)
+"""Nombres en espanol de juguete, para los tests que miran el idioma."""
+
+
+def construir(
+    tmp_path: Path, destino: Path | None = None, nombres: NombresEs | None = None
+) -> Path:
     fuente = LocalSource(repo_estandar(tmp_path / "repo"))
     resuelta = resolve_regulation(fuente, "r2")
     extras = {
@@ -240,7 +257,7 @@ def construir(tmp_path: Path, destino: Path | None = None) -> Path:
         "source": fuente.describe(),
     }
     ruta = destino or (tmp_path / "out.sqlite")
-    build_database(resuelta, ruta, extras)
+    build_database(resuelta, ruta, extras, nombres=nombres)
     return ruta
 
 
@@ -449,7 +466,7 @@ def test_si_no_hay_de_donde_tirar_el_pull_falla(tmp_path: Path) -> None:
 # --- La cadena de formatos de estadísticas --------------------------------
 
 FORMATOS_FALSOS = (
-    'export const Formats: FormatList = [\n'
+    "export const Formats: FormatList = [\n"
     '\t{\n\t\tname: "[Gen 9 Champions] VGC 2026 Reg R3",\n'
     "\t\tmod: 'champions',\n\t},\n"
     '\t{\n\t\tname: "[Gen 9 Champions] VGC 2026 Reg R2",\n'

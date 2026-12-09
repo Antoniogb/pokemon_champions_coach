@@ -17,12 +17,14 @@ function nodo(tag, clase, texto) {
  *
  * El informe viaja con ids (`incineroar`) porque es lo que el núcleo usa
  * para identificar, pero en pantalla queda como un volcado de base de datos.
- * El nombre sale del mismo dex que ya tiene la página; si faltara, se
- * enseña el id, que es feo pero cierto.
+ * El nombre sale del mismo dex que ya tiene la página, que ya viene en el
+ * idioma elegido: por eso los informes se traducen sin que el servidor
+ * tenga que traducir sus propios informes. Si faltara, se enseña el
+ * respaldo (el nombre inglés que manda el informe) y si no, el id.
  */
-function nombreDe(id) {
+function nombreDe(id, respaldo) {
   const especie = typeof estado !== "undefined" && estado.porId.get(id);
-  return especie ? especie.name : id;
+  return especie ? especie.name : (respaldo || id);
 }
 
 function bloque(titulo) {
@@ -150,7 +152,7 @@ function pintaMeta(informe, team) {
     for (const t of sinRespuesta.slice(0, 8)) {
       const tarjeta = nodo("div", "tarjeta");
       tarjeta.append(nodo("div", "titulo",
-        `${t.rank}. ${t.name} (${(t.usage * 100).toFixed(1)} %)`));
+        `${t.rank}. ${nombreDe(t.species, t.name)} (${(t.usage * 100).toFixed(1)} %)`));
       tarjeta.append(nodo("div", "nota", t.reason));
       rejilla.append(tarjeta);
     }
@@ -172,7 +174,7 @@ function pintaCandidatos(listas, nombres) {
     for (const c of lista.candidates) {
       const tarjeta = nodo("div", "tarjeta");
       const titulo = nodo("div", "titulo");
-      titulo.append(document.createTextNode(c.name + " "));
+      titulo.append(document.createTextNode(nombreDe(c.species_id, c.name) + " "));
       titulo.append(nodo("span",
         c.popularity === "raro" ? "etiqueta neutra" : "etiqueta bueno",
         nombres[c.popularity] || c.popularity));

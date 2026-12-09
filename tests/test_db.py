@@ -9,7 +9,7 @@ import pytest
 
 from champions_coach.db import DatabaseError, SqliteDex
 from champions_coach.dex import Dex
-from tests.test_ingest import construir
+from tests.test_ingest import NOMBRES_ES, construir
 
 
 def dex(tmp_path: Path) -> SqliteDex:
@@ -120,3 +120,69 @@ def test_resolve_species(tmp_path: Path) -> None:
         assert d.resolve_species("  GARCHOMP ") == "garchomp"
         assert d.resolve_species("Mewtwo") is None
         assert d.resolve_species("") is None
+
+
+# --- Idioma ---------------------------------------------------------------
+
+
+def dex_bilingue(tmp_path: Path) -> SqliteDex:
+    return SqliteDex(construir(tmp_path, nombres=NOMBRES_ES))
+
+
+def test_display_names_en_espanol(tmp_path: Path) -> None:
+    with dex_bilingue(tmp_path) as d:
+        assert d.display_names("moves")["earthquake"] == "Earthquake"
+        assert d.display_names("moves", "es")["earthquake"] == "Terremoto"
+        assert d.display_names("items", "es")["lifeorb"] == "Vidasfera"
+        assert d.display_names("abilities", "es")["intimidate"] == "Intimidacion"
+
+
+def test_sin_traduccion_se_queda_el_ingles(tmp_path: Path) -> None:
+    """Lo normal: de las 377 especies del roster no cambia ninguna."""
+    with dex_bilingue(tmp_path) as d:
+        # `fakeout` no está en los nombres de juguete.
+        assert d.display_names("moves", "es")["fakeout"] == "Fakeout"
+        assert d.display_names("species", "es")["incineroar"] == "Incineroar"
+
+
+def test_una_especie_que_si_cambia(tmp_path: Path) -> None:
+    with dex_bilingue(tmp_path) as d:
+        assert d.display_names("species", "es")["garchomp"] == "Colmilargo"
+
+
+def test_una_bd_sin_nombres_en_espanol_no_se_rompe(tmp_path: Path) -> None:
+    """`name_es` entero a NULL: sale el inglés, que es lo correcto."""
+    with dex(tmp_path) as d:
+        assert d.display_names("moves", "es") == d.display_names("moves")
+
+
+def test_resolve_name_en_los_dos_idiomas(tmp_path: Path) -> None:
+    with dex_bilingue(tmp_path) as d:
+        assert d.resolve_name("moves", "Terremoto") == "earthquake"
+        assert d.resolve_name("moves", "Earthquake") == "earthquake"
+        assert d.resolve_name("moves", "earthquake") == "earthquake"
+        assert d.resolve_name("items", "Vidasfera") == "lifeorb"
+
+
+def test_resolve_name_pasa_de_acentos_y_mayusculas(tmp_path: Path) -> None:
+    """`to_id` quita los acentos, así que `Protección` y `proteccion` valen igual."""
+    with dex_bilingue(tmp_path) as d:
+        assert d.resolve_name("moves", "PROTECCIÓN") == "protect"
+        assert d.resolve_name("moves", "proteccion") == "protect"
+
+
+def test_resolve_name_de_algo_que_no_existe(tmp_path: Path) -> None:
+    with dex_bilingue(tmp_path) as d:
+        assert d.resolve_name("moves", "Rayo Tostador") is None
+        assert d.resolve_name("moves", "") is None
+
+
+def test_resolve_name_de_una_tabla_que_no_existe(tmp_path: Path) -> None:
+    with dex_bilingue(tmp_path) as d, pytest.raises(DatabaseError, match="tabla desconocida"):
+        d.resolve_name("pokemons", "Terremoto")
+
+
+def test_resolve_species_entiende_el_espanol(tmp_path: Path) -> None:
+    with dex_bilingue(tmp_path) as d:
+        assert d.resolve_species("Colmilargo") == "garchomp"
+        assert d.resolve_species("Garchomp") == "garchomp"

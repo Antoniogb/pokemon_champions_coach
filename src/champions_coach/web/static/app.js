@@ -11,8 +11,57 @@ const $ = (sel) => document.querySelector(sel);
 const STATS = ["hp", "atk", "def", "spa", "spd", "spe"];
 const STATS_ES = { hp: "PS", atk: "Atq", def: "Def", spa: "AtEs", spd: "DefEs", spe: "Vel" };
 
+// --- Idioma de los nombres ---------------------------------------------
+//
+// Los datos (dataset de Champions, mod de Showdown, Smogon) vienen en
+// ingles y solo en ingles. La BD guarda ademas el nombre en espanol de
+// cada cosa, y el servidor elige uno u otro segun el `idioma` que le
+// mande cada peticion. Aqui solo se recuerda cual.
+//
+// El paste se queda en ingles pase lo que pase: es `/api/export` quien lo
+// decide, no esta pagina. Showdown no importa un paste con `Rayo`.
+
+const CLAVE_IDIOMA = "champions-coach:idioma";
+
+function leeIdioma() {
+  try {
+    const guardado = localStorage.getItem(CLAVE_IDIOMA);
+    return guardado === "en" ? "en" : "es";
+  } catch {
+    return "es";
+  }
+}
+
+/** Mete el idioma en el cuerpo de un POST. */
+function conIdioma(cuerpo) {
+  return { ...cuerpo, idioma: estado.idioma };
+}
+
+/**
+ * El nombre de un movimiento cualquiera, lo aprenda quien lo aprenda.
+ *
+ * La lista de movimientos del editor es la de la especie, así que uno que
+ * no aprenda —traído en un paste y por tanto ilegal— no estaba en ninguna
+ * lista y se pintaba con su identificador. Esto es para esos.
+ */
+function nombreMovimiento(id) {
+  if (!id) return id;
+  return estado.nombresMov.get(id) || id;
+}
+
+/** Mete el idioma en la query de un GET. */
+function urlConIdioma(url) {
+  return `${url}${url.includes("?") ? "&" : "?"}idioma=${estado.idioma}`;
+}
+
 const estado = {
   dex: null,
+  nombresMov: new Map(),   // movimiento -> nombre, todos los del roster
+  // Idioma de los NOMBRES del juego, no de la pagina: la pagina va en
+  // espanol siempre. Se lee antes que nada porque la primera peticion,
+  // la del dex, ya lo necesita. Por defecto espanol, que es quien usa
+  // esto; quien prefiera los nombres de Showdown pone "en".
+  idioma: leeIdioma(),
   porId: new Map(),
   equipo: [],
   seleccion: null,
@@ -341,7 +390,7 @@ async function opcionesDe(speciesId) {
   if (estado.opciones.has(speciesId)) return estado.opciones.get(speciesId);
   let datos;
   try {
-    const r = await fetch(`/api/species/${encodeURIComponent(speciesId)}/options`);
+    const r = await fetch(urlConIdioma(`/api/species/${encodeURIComponent(speciesId)}/options`));
     datos = r.ok
       ? await r.json()
       : { ...SIN_USO, fallo: `el servidor ha contestado ${r.status} a /options` };
@@ -386,6 +435,7 @@ async function habilidadMasUsada(especieId) {
   const especie = estado.porId.get(especieId);
   if (!especie || !especie.abilities.length) return null;
   const uso = (await opcionesDe(especieId)).abilities || {};
+  // Aquí solo se mira el uso y se devuelve el id, así que el nombre da igual.
   const opciones = especie.abilities.map((a) => ({ id: a, name: a }));
   return porUso(opciones, uso)[0].id;
 }
@@ -523,8 +573,13 @@ async function pintaEditor() {
     () => abreSelectorEspecie(miembro.species, (v) => ponEspecie(estado.seleccion, v)),
   )));
 
+  // El nombre sale de `ability_names`, que el servidor manda ya en el idioma
+  // elegido. Antes se enseñaba el identificador pelado (`intimidate`).
   const habilidades = porUso(
-    (especie ? especie.abilities : []).map((a) => ({ id: a, name: a })),
+    (especie ? especie.abilities : []).map((a, i) => ({
+      id: a,
+      name: (especie.ability_names || especie.abilities)[i] || a,
+    })),
     uso.abilities,
   );
   const selHabilidad = selector(
@@ -608,7 +663,7 @@ async function pintaEditor() {
     const elegido = miembro.moves[i] || null;
     const ficha = elegido ? porNombre.get(elegido) : null;
     caja.append(campo(`Movimiento ${i + 1}`, campoSelector(
-      ficha ? ficha.name : elegido,
+      ficha ? ficha.name : nombreMovimiento(elegido),
       "— vacío —",
       () => abreSelectorMovimiento(uso.moves, elegido, (v) => {
         const lista = miembro.moves.slice();
@@ -820,9 +875,9 @@ async function analizar() {
     const r = await fetch("/api/analyze-team", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: JSON.stringify(conIdioma({
         team: { regulation: estado.dex.regulation, members: equipoParaCalculos() },
-      }),
+      })),
     });
     if (!r.ok) {
       destino.replaceChildren(el("p", "error", "El equipo todavía no es analizable."));
@@ -849,7 +904,7 @@ async function cargarPaste(texto) {
   const r = await fetch("/api/analyze", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ paste: texto }),
+    body: JSON.stringify(conIdioma({ paste: texto })),
   });
   const datos = await r.json();
   if (!r.ok) {
@@ -891,6 +946,7 @@ async function copiarPaste() {
   const r = await fetch("/api/export", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    // Sin idioma a proposito: el paste sale siempre en ingles.
     body: JSON.stringify({ team: { regulation: estado.dex.regulation, members: estado.equipo } }),
   });
   if (!r.ok) return;
@@ -913,7 +969,9 @@ async function copiarPaste() {
  * > movimientos, desaparece el filtro por tipo... y nada falla a la vista.
  * > Por eso se comprueba al arrancar y se dice en grande.
  */
-const CAMPOS_DEX = ["species", "items", "natures", "types", "categories", "limits", "formula"];
+const CAMPOS_DEX = [
+  "species", "items", "natures", "types", "categories", "limits", "formula", "move_names",
+];
 
 /**
  * Lo que esta página necesita que la API entienda.
@@ -954,7 +1012,7 @@ function enEspanol(iso) {
 }
 
 async function arrancar() {
-  const r = await fetch("/api/dex");
+  const r = await fetch(urlConIdioma("/api/dex"));
   estado.dex = await r.json();
 
   const faltan = CAMPOS_DEX.filter((c) => estado.dex[c] === undefined);
@@ -967,6 +1025,7 @@ async function arrancar() {
 
   estado.limites = estado.dex.limits;
   for (const especie of estado.dex.species) estado.porId.set(especie.id, especie);
+  estado.nombresMov = new Map(Object.entries(estado.dex.move_names || {}));
 
   const salud = await (await fetch("/api/health")).json();
   // Las estadísticas van un mes por detrás y, al estrenar regulación, una
@@ -1028,6 +1087,23 @@ $("#ejemplo").addEventListener("click", () => {
   $("#dlg-importar").showModal();
 });
 $("#exportar").addEventListener("click", copiarPaste);
+
+// Cambiar de idioma recarga la página entera a propósito. El dex, las
+// opciones cacheadas por especie y cada panel ya pintado llevan nombres
+// dentro; repintarlos a mano es una lista que se queda corta sola y el
+// fallo sería silencioso (media página en un idioma y media en otro). El
+// equipo vive en localStorage, así que recargar no pierde nada.
+const selectorIdioma = $("#idioma");
+selectorIdioma.value = estado.idioma;
+selectorIdioma.addEventListener("change", () => {
+  try {
+    localStorage.setItem(CLAVE_IDIOMA, selectorIdioma.value);
+  } catch {
+    // Ventana privada: no se puede recordar, así que al recargar volverá
+    // al idioma de antes. Es eso o no dejar cambiarlo.
+  }
+  location.reload();
+});
 
 // --- Equipos guardados ----------------------------------------------------
 
@@ -1478,7 +1554,7 @@ async function calculaDano(miembro, rival) {
     const r = await fetch("/api/matchup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: JSON.stringify(conIdioma({
         member: conMega(miembro),
         rival,
         rival_set: estado.dano.rivalSet,
@@ -1493,7 +1569,7 @@ async function calculaDano(miembro, rival) {
           doubles: estado.dano.doubles,
           critical: estado.dano.critical,
         },
-      }),
+      })),
     });
     return r.ok ? await r.json() : null;
   } catch {
@@ -1672,7 +1748,7 @@ function editorRival(rival) {
     const elegido = suyo.moves[i] || null;
     const ficha = aprendidos.find((m) => m.id === elegido);
     movimientos.append(campo(`Movimiento ${i + 1}`, campoSelector(
-      ficha ? ficha.name : elegido,
+      ficha ? ficha.name : nombreMovimiento(elegido),
       "— vacío —",
       () => abreSelectorMovimiento(aprendidos, elegido, (v) => {
         const lista = suyo.moves.slice();
@@ -1795,7 +1871,7 @@ async function calculaContraElMeta(miembro, opciones) {
     const r = await fetch("/api/meta-damage", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: JSON.stringify(conIdioma({
         member: conMega(miembro),
         direction: direccion,
         move: movimiento,
@@ -1812,7 +1888,7 @@ async function calculaContraElMeta(miembro, opciones) {
           doubles: estado.dano.doubles,
           critical: estado.dano.critical,
         },
-      }),
+      })),
     });
     return r.ok ? await r.json() : null;
   } catch {
@@ -1963,7 +2039,7 @@ async function pideVelocidades(rivales) {
     const r = await fetch("/api/speeds", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: JSON.stringify(conIdioma({
         team: { regulation: estado.dex.regulation, members: equipoParaCalculos() },
         rivals: rivales,
         top: estado.velocidad.top,
@@ -1971,7 +2047,7 @@ async function pideVelocidades(rivales) {
         tailwind: estado.velocidad.tailwind,
         paralysed: estado.velocidad.paralysed,
         trick_room: estado.velocidad.trickRoom,
-      }),
+      })),
     });
     return r.ok ? await r.json() : null;
   } catch {
@@ -2379,10 +2455,10 @@ async function pidePreview() {
     const r = await fetch("/api/team-preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: JSON.stringify(conIdioma({
         team: { regulation: estado.dex.regulation, members: equipoParaCalculos() },
         rivals: estado.preview.rivales,
-      }),
+      })),
     });
     return r.ok ? await r.json() : null;
   } catch {
@@ -2710,9 +2786,9 @@ async function pideGuia() {
     const r = await fetch("/api/team-guide", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: JSON.stringify(conIdioma({
         team: { regulation: estado.dex.regulation, members: equipoParaCalculos() },
-      }),
+      })),
     });
     return r.ok ? await r.json() : null;
   } catch {

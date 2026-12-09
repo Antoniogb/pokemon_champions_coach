@@ -20,6 +20,13 @@
 <header>
   <h1>Champions Coach</h1>
   <p id="estado" class="estado">cargando…</p>
+  <!-- El idioma de los nombres del juego (movimientos, habilidades,
+       objetos). Los textos de la pagina van siempre en espanol; esto es
+       solo para los nombres, que en los datos vienen en ingles. -->
+  <select id="idioma" class="idioma" title="Idioma de los nombres del juego">
+    <option value="es">ES</option>
+    <option value="en">EN</option>
+  </select>
   <!-- Lo ensena `pwa.js` solo si hay service worker: sin el, no hay nada
        guardado que tirar y el boton no haria nada. -->
   <button type="button" id="actualizar" class="actualizar secundario" hidden>
@@ -81,6 +88,7 @@
     Qué es legal en cada regulación, del mod <i>champions</i> de
     <a href="https://github.com/smogon/pokemon-showdown">Pokémon Showdown</a> (MIT).
     Estadísticas de uso de <a href="https://www.smogon.com/stats/">Smogon</a>.
+    Nombres en español de <a href="https://github.com/PokeAPI/pokeapi">PokéAPI</a>.
     Sprites de <a href="https://play.pokemonshowdown.com/">Pokémon Showdown</a>.
   </p>
   <p>

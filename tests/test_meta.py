@@ -142,7 +142,8 @@ def bd_con_uso(tmp_path: Path) -> Path:
     try:
         for posicion, entrada in enumerate(snapshot.ranked(), start=1):
             conexion.execute(
-                "INSERT INTO usage VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO usage (species_id, name, rank, usage, raw_count, weight) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 (
                     entrada.species_id,
                     entrada.name,

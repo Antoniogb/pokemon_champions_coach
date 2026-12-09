@@ -19,6 +19,7 @@ from datetime import date
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from champions_coach.db import SqliteDex
+from champions_coach.idioma import Nombres
 from champions_coach.legality import LegalityReport, validate_team
 from champions_coach.meta import MetaStats
 from champions_coach.models import PokemonSet, StatTable, Team
@@ -254,6 +255,7 @@ class _Fotografia:
         regulation: Regulation,
         top: int,
         today: date | None,
+        names: Nombres | None = None,
     ) -> None:
         self.legalidad: LegalityReport = validate_team(
             team,
@@ -261,6 +263,7 @@ class _Fotografia:
             dex=dex,
             today=today,
             roster_regulation=dex.roster_regulation(),
+            names=names,
         )
         self.tipos: TypeReport = type_report(team, dex)
         self.roles: RoleReport = role_report(team, dex=dex)
@@ -276,11 +279,12 @@ def check_change(
     *,
     top: int = 15,
     today: date | None = None,
+    names: Nombres | None = None,
 ) -> ChangeReport:
     """Aplica el cambio a una copia y devuelve qué arregla y qué rompe. RF-15."""
     despues_equipo = apply_change(team, change, dex, stats)
-    antes = _Fotografia(team, dex, stats, regulation, top, today)
-    despues = _Fotografia(despues_equipo, dex, stats, regulation, top, today)
+    antes = _Fotografia(team, dex, stats, regulation, top, today, names)
+    despues = _Fotografia(despues_equipo, dex, stats, regulation, top, today, names)
 
     ilegal = _nuevas_infracciones(antes.legalidad, despues.legalidad)
     arregla: list[str] = []

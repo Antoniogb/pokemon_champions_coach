@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal, Self, cast
 
+from champions_coach.idioma import POR_DEFECTO, Idioma
 from champions_coach.ids import to_id
 from champions_coach.models import Move, Species, StatTable
 
@@ -37,6 +38,7 @@ class SqliteDex:
         self._species_cache: dict[str, Species | None] = {}
         self._move_cache: dict[str, Move | None] = {}
         self._names: dict[str, str] | None = None
+        self._indices: dict[str, dict[str, str]] = {}
 
     def __enter__(self) -> Self:
         return self
@@ -102,34 +104,68 @@ class SqliteDex:
 
     def _name_index(self) -> dict[str, str]:
         if self._names is None:
-            self._names = {
-                to_id(str(fila["name"])): str(fila["id"])
-                for fila in self._conn.execute("SELECT id, name FROM species")
-            }
+            indice: dict[str, str] = {}
+            for fila in self._conn.execute("SELECT id, name, name_es FROM species"):
+                # El español primero y el inglés después, para que el inglés
+                # gane si dos especies distintas comparten nombre traducido.
+                if fila["name_es"]:
+                    indice[to_id(str(fila["name_es"]))] = str(fila["id"])
+                indice[to_id(str(fila["name"]))] = str(fila["id"])
+            self._names = indice
         return self._names
 
-    def display_names(self, table: str) -> dict[str, str]:
+    def display_names(self, table: str, idioma: Idioma = POR_DEFECTO) -> dict[str, str]:
         """identificador -> nombre para mostrar, de una tabla.
 
         Para las especies se prefiere el nombre que usa Smogon (el de la
         tabla `usage`) sobre el del dataset: `Charizard-Mega-Y` en vez de
         `Mega Charizard Y`. El primero vuelve a su propio identificador y el
         segundo no, y además es el que entienden las herramientas de fuera.
+
+        Con `idioma='es'` sale el nombre en español de quien lo tenga. El
+        `COALESCE` no es un apaño: lo normal es **no** tenerlo. De las 377
+        especies del roster no cambia ninguna, porque en español los
+        Pokémon se llaman igual salvo 21 en todo el juego. Sin nombre
+        traducido se queda el inglés, que es lo correcto.
         """
         if table not in self.TABLES:
             raise DatabaseError(f"tabla desconocida: {table!r}")
+        columna = "COALESCE(name_es, name)" if idioma == "es" else "name"
         nombres = {
             str(fila[0]): str(fila[1])
-            for fila in self._conn.execute(f"SELECT id, name FROM {table}")
+            for fila in self._conn.execute(f"SELECT id, {columna} FROM {table}")
         }
         if table == "species":
             nombres.update(
                 {
                     str(fila[0]): str(fila[1])
-                    for fila in self._conn.execute("SELECT species_id, name FROM usage")
+                    for fila in self._conn.execute(f"SELECT species_id, {columna} FROM usage")
                 }
             )
         return nombres
+
+    def resolve_name(self, table: str, name: str) -> str | None:
+        """Identificador de una cosa a partir de un nombre en cualquier idioma.
+
+        Para que un paste escrito en español entre: `Rayo` tiene que llegar
+        a `thunderbolt`. Prueba el identificador directo primero, así que
+        un paste en inglés sigue costando una sola búsqueda.
+        """
+        if table not in self.TABLES:
+            raise DatabaseError(f"tabla desconocida: {table!r}")
+        identificador = to_id(name)
+        if not identificador:
+            return None
+        indice = self._indices.get(table)
+        if indice is None:
+            indice = {}
+            for fila in self._conn.execute(f"SELECT id, name, name_es FROM {table}"):
+                if fila["name_es"]:
+                    indice[to_id(str(fila["name_es"]))] = str(fila["id"])
+                indice[to_id(str(fila["name"]))] = str(fila["id"])
+                indice[str(fila["id"])] = str(fila["id"])
+            self._indices[table] = indice
+        return indice.get(identificador)
 
     def short_descs(self, table: str) -> dict[str, str]:
         """identificador -> descripción oficial, de objetos o habilidades.

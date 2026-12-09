@@ -25,12 +25,13 @@ la línea que falla. Nunca un traceback: el usuario está pegando texto a mano.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Final, Literal
 
 from pydantic import ValidationError
 
 from champions_coach.dex import Dex
+from champions_coach.idioma import Nombres
 from champions_coach.ids import to_id
 from champions_coach.models import TEAM_SIZE_MAX, PokemonSet, StatTable, Team
 from champions_coach.natures import NATURES, Stat
@@ -65,9 +66,8 @@ _IGNORED_KEYS: Final[frozenset[str]] = frozenset(
 _GENDERS: Final[frozenset[str]] = frozenset({"M", "F", "N"})
 
 
-@dataclass(frozen=True, slots=True)
-class ExportNames:
-    """Nombres para mostrar, para que el paste lo entiendan otras herramientas.
+class ExportNames(Nombres):
+    """Los nombres de `idioma.Nombres`, con el porqué de usarlos aquí.
 
     > [!warning] Con identificadores, VGC Multi Calc no importa nada
     > Probado el 14-11-2026. `incineroar @ sitrusberry` no hace **nada**: ni
@@ -79,24 +79,12 @@ class ExportNames:
 
     Se construyen desde la BD (`SqliteDex.display_names`). Sin ellos se
     escriben los identificadores, que es lo que había antes.
+
+    > [!warning] Aquí los nombres van **siempre en inglés**
+    > El paste es para otras herramientas, no para leerlo. Showdown no
+    > importa un equipo con `Rayo`, así que quien llama pasa los nombres
+    > ingleses pase lo que pase. El idioma elegido es cosa de la pantalla.
     """
-
-    species: dict[str, str] = field(default_factory=dict)
-    moves: dict[str, str] = field(default_factory=dict)
-    items: dict[str, str] = field(default_factory=dict)
-    abilities: dict[str, str] = field(default_factory=dict)
-
-    def especie(self, identificador: str) -> str:
-        return self.species.get(identificador, identificador)
-
-    def movimiento(self, identificador: str) -> str:
-        return self.moves.get(identificador, identificador)
-
-    def objeto(self, identificador: str) -> str:
-        return self.items.get(identificador, identificador)
-
-    def habilidad(self, identificador: str) -> str:
-        return self.abilities.get(identificador, identificador)
 
 
 _NATURE_RE: Final = re.compile(r"^(?P<nature>[A-Za-zÁÉÍÓÚáéíóú]+)\s+Nature$", re.IGNORECASE)
@@ -218,7 +206,9 @@ def _parse_spread(valor: str, numero: int, line: str, *, son_ev: bool) -> tuple[
     return StatTable.model_validate({k: ev_to_sp(v) for k, v in puntos.items()}), False
 
 
-def _parse_block(lineas: list[tuple[int, str]]) -> tuple[PokemonSet, list[str]]:
+def _parse_block(
+    lineas: list[tuple[int, str]], dex: Dex | None = None
+) -> tuple[PokemonSet, list[str]]:
     numero_cabecera, cabecera = lineas[0]
     campos = _parse_header(cabecera, numero_cabecera)
 
@@ -281,9 +271,15 @@ def _parse_block(lineas: list[tuple[int, str]]) -> tuple[PokemonSet, list[str]]:
         if match is not None:
             candidata = match.group("nature").lower()
             if candidata not in NATURES:
-                raise PasteError(
-                    f"naturaleza desconocida: {match.group('nature')!r}", numero, linea
-                )
+                # Puede venir en espanol (`Firme Nature`). Solo se sabe con la
+                # BD delante; sin ella sigue siendo un error, como antes.
+                resolver = getattr(dex, "resolve_name", None)
+                resuelta = resolver("natures", candidata) if resolver else None
+                if resuelta is None:
+                    raise PasteError(
+                        f"naturaleza desconocida: {match.group('nature')!r}", numero, linea
+                    )
+                candidata = resuelta
             nature = candidata
             continue
 
@@ -304,6 +300,30 @@ def _parse_block(lineas: list[tuple[int, str]]) -> tuple[PokemonSet, list[str]]:
     except ValidationError as exc:
         raise PasteError(str(exc), numero_cabecera, cabecera) from exc
     return conjunto, avisos
+
+
+def _resolver_nombres(conjunto: PokemonSet, dex: Dex) -> PokemonSet:
+    """Pasa los nombres del set a identificadores de verdad, en los dos idiomas.
+
+    Sin esto un paste escrito en español entra con basura: `- Rayo` se
+    queda en `rayo`, que no es ningún movimiento, y el equipo se declara
+    ilegal por un movimiento que sí existe. Lo que no se reconoce se deja
+    como estaba, para que el informe de legalidad se queje de ello con el
+    nombre que escribió quien lo escribió.
+    """
+    cambios: dict[str, object] = {
+        "species": dex.resolve_species(conjunto.species) or conjunto.species
+    }
+    resolver = getattr(dex, "resolve_name", None)
+    if resolver is not None:
+        if conjunto.item:
+            cambios["item"] = resolver("items", conjunto.item) or conjunto.item
+        if conjunto.ability:
+            cambios["ability"] = resolver("abilities", conjunto.ability) or conjunto.ability
+        if conjunto.nature:
+            cambios["nature"] = resolver("natures", conjunto.nature) or conjunto.nature
+        cambios["moves"] = tuple(resolver("moves", m) or m for m in conjunto.moves)
+    return conjunto.model_copy(update=cambios)
 
 
 def parse_team(text: str, *, regulation: str, dex: Dex | None = None) -> ParseResult:
@@ -347,11 +367,9 @@ def parse_team(text: str, *, regulation: str, dex: Dex | None = None) -> ParseRe
     miembros: list[PokemonSet] = []
     avisos: list[str] = []
     for bloque in bloques:
-        conjunto, avisos_bloque = _parse_block(bloque)
+        conjunto, avisos_bloque = _parse_block(bloque, dex)
         if dex is not None:
-            conjunto = conjunto.model_copy(
-                update={"species": dex.resolve_species(conjunto.species) or conjunto.species}
-            )
+            conjunto = _resolver_nombres(conjunto, dex)
         miembros.append(conjunto)
         avisos.extend(avisos_bloque)
 

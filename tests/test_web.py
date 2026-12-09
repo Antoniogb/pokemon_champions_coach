@@ -1180,3 +1180,116 @@ def test_calcular_con_la_mega_no_la_vuelve_ilegal(cliente: TestClient) -> None:
     )
     assert respuesta.status_code == 200
     assert respuesta.json()["legality"]["violations"] == []
+
+
+# --- Idioma ---------------------------------------------------------------
+#
+# La BD de verdad, así que aquí sí se pueden escribir los nombres reales.
+
+EQUIPO_EN_ESPANOL = """\
+Incineroar @ Baya Zidra
+Ability: Intimidación
+Level: 50
+EVs: 31 HP / 15 Def / 20 SpD
+Grosera Nature
+- Sorpresa
+- Última Baza
+- Envite Ígneo
+- Golpe Oscuro"""
+
+
+def test_el_dex_en_espanol(cliente: TestClient) -> None:
+    datos = cliente.get("/api/dex?idioma=es").json()
+    objetos = {o["id"]: o["name"] for o in datos["items"]}
+    assert objetos["choicespecs"] == "Gafas Elección"
+    naturalezas = {n["id"]: n["name"] for n in datos["natures"]}
+    assert naturalezas["adamant"] == "Firme"
+
+
+def test_el_dex_sin_idioma_sigue_en_ingles(cliente: TestClient) -> None:
+    """El idioma por defecto es el inglés: lo que ya hacía antes."""
+    datos = cliente.get("/api/dex").json()
+    objetos = {o["id"]: o["name"] for o in datos["items"]}
+    assert objetos["choicespecs"] == "Choice Specs"
+
+
+def test_las_habilidades_de_una_especie_en_espanol(cliente: TestClient) -> None:
+    datos = cliente.get("/api/dex?idioma=es").json()
+    incineroar = next(e for e in datos["species"] if e["id"] == "incineroar")
+    assert "Intimidación" in incineroar["ability_names"]
+
+
+def test_el_sprite_sigue_pidiendose_en_ingles(cliente: TestClient) -> None:
+    """Los ficheros de Showdown van por el nombre inglés: traducirlo deja la
+    página sin imágenes, y es un fallo que no da error en ningún sitio."""
+    en = cliente.get("/api/dex").json()["species"]
+    es = cliente.get("/api/dex?idioma=es").json()["species"]
+    por_id_en = {e["id"]: e["sprite"] for e in en}
+    for especie in es:
+        assert especie["sprite"] == por_id_en[especie["id"]]
+
+
+def test_los_movimientos_de_una_especie_en_espanol(cliente: TestClient) -> None:
+    datos = cliente.get("/api/species/incineroar/options?idioma=es").json()
+    nombres = {m["id"]: m["name"] for m in datos["moves"]}
+    assert nombres["fakeout"] == "Sorpresa"
+
+
+def test_un_idioma_que_no_existe_no_es_un_500(cliente: TestClient) -> None:
+    """FastAPI valida el Literal: 422, no una explosión."""
+    assert cliente.get("/api/dex?idioma=klingon").status_code == 422
+
+
+def test_un_paste_en_espanol_se_entiende(cliente: TestClient) -> None:
+    datos = cliente.post("/api/analyze", json={"paste": EQUIPO_EN_ESPANOL}).json()
+    miembro = datos["team"]["members"][0]
+    assert miembro["species"] == "incineroar"
+    assert miembro["item"] == "sitrusberry"
+    assert miembro["ability"] == "intimidate"
+    assert miembro["nature"] == "sassy"
+    assert "fakeout" in miembro["moves"]
+
+
+def test_el_paste_que_sale_va_siempre_en_ingles(cliente: TestClient) -> None:
+    """Showdown no importa `Rayo`, y VGC Multi Calc tampoco. No es opcional."""
+    equipo = cliente.post("/api/analyze", json={"paste": EQUIPO_EN_ESPANOL}).json()["team"]
+    paste = cliente.post("/api/export", json={"team": equipo, "idioma": "es"}).json()["paste"]
+    assert "Sitrus Berry" in paste
+    assert "Intimidate" in paste
+    assert "Fake Out" in paste
+    assert "Baya Zidra" not in paste
+
+
+def test_el_cruce_de_dano_en_espanol(cliente: TestClient) -> None:
+    equipo = cliente.post("/api/analyze", json={"paste": EQUIPO}).json()["team"]
+    cuerpo = {
+        "member": equipo["members"][1],
+        "rival": "incineroar",
+        "idioma": "es",
+    }
+    datos = cliente.post("/api/matchup", json=cuerpo).json()
+    nombres = [h["move_name"] for h in datos["outgoing"]]
+    assert "Terremoto" in nombres
+
+
+def test_los_avisos_de_legalidad_llevan_nombres(cliente: TestClient) -> None:
+    """«incineroar no aprende knockoff» era un volcado de BD, no una frase."""
+    paste = "Incineroar @ Sitrus Berry\nAbility: Intimidate\nLevel: 50\n- Knock Off"
+    datos = cliente.post("/api/analyze", json={"paste": paste, "idioma": "es"}).json()
+    mensajes = [v["message"] for v in datos["legality"]["violations"]]
+    assert "Incineroar no aprende Desarme" in mensajes
+
+
+def test_los_avisos_de_legalidad_siguen_el_idioma(cliente: TestClient) -> None:
+    paste = "Incineroar @ Sitrus Berry\nAbility: Intimidate\nLevel: 50\n- Knock Off"
+    datos = cliente.post("/api/analyze", json={"paste": paste, "idioma": "en"}).json()
+    mensajes = [v["message"] for v in datos["legality"]["violations"]]
+    assert "Incineroar no aprende Knock Off" in mensajes
+
+
+def test_el_dex_trae_el_nombre_de_todos_los_movimientos(cliente: TestClient) -> None:
+    """El editor los necesita para uno que la especie no aprenda."""
+    datos = cliente.get("/api/dex?idioma=es").json()
+    assert datos["move_names"]["knockoff"] == "Desarme"
+    assert len(datos["move_names"]) > 400
+    assert cliente.get("/api/dex").json()["move_names"]["knockoff"] == "Knock Off"

@@ -6,6 +6,7 @@ from datetime import date
 
 import pytest
 
+from champions_coach.idioma import Nombres
 from champions_coach.legality import LegalityReport, validate_team
 from champions_coach.memdex import MemoryDex
 from champions_coach.models import PokemonSet, Species, StatTable, Team
@@ -327,3 +328,63 @@ def test_regulacion_vigente_no_avisa() -> None:
 def test_nunca_lanza_excepcion(paste: str) -> None:
     informe = validate_team(equipo(paste), ABIERTA, dex=DEX)
     assert isinstance(informe, LegalityReport)
+
+
+# --- Nombres en los mensajes ----------------------------------------------
+#
+# Los mensajes se leen, así que no pueden llevar identificadores dentro.
+
+NOMBRES = Nombres(
+    species={"garchomp": "Colmilargo", "incineroar": "Incineroar"},
+    moves={"knockoff": "Desarme", "earthquake": "Terremoto"},
+    items={"brightpowder": "Polvo Brillo"},
+)
+
+NO_APRENDE = """\
+Incineroar @ Sitrus Berry
+Level: 50
+- Earthquake"""
+
+
+def test_sin_nombres_el_mensaje_lleva_identificadores() -> None:
+    """Lo de siempre: sin nombres se escribe la clave, que es fea pero cierta."""
+    informe = validate_team(equipo(NO_APRENDE), ABIERTA, dex=DEX)
+    assert informe.violations[0].message == "incineroar no aprende earthquake"
+
+
+def test_con_nombres_el_mensaje_se_lee() -> None:
+    informe = validate_team(equipo(NO_APRENDE), ABIERTA, dex=DEX, names=NOMBRES)
+    assert informe.violations[0].message == "Incineroar no aprende Terremoto"
+
+
+def test_un_nombre_que_falta_se_queda_en_identificador() -> None:
+    """La traducción es parcial a propósito: mejor medio mensaje que ninguno."""
+    informe = validate_team(
+        equipo(NO_APRENDE), ABIERTA, dex=DEX, names=Nombres(moves={"earthquake": "Terremoto"})
+    )
+    assert informe.violations[0].message == "incineroar no aprende Terremoto"
+
+
+def test_el_mote_se_respeta() -> None:
+    paste = "Pepe (Incineroar) @ Sitrus Berry\nLevel: 50\n- Earthquake"
+    informe = validate_team(equipo(paste), ABIERTA, dex=DEX, names=NOMBRES)
+    assert informe.violations[0].message.startswith("Pepe (Incineroar)")
+
+
+def test_el_objeto_prohibido_tambien() -> None:
+    paste = "Garchomp @ Bright Powder\nLevel: 50\n- Earthquake"
+    informe = validate_team(equipo(paste), ABIERTA, dex=DEX, names=NOMBRES)
+    mensajes = [v.message for v in informe.violations if v.code == "item_banned"]
+    assert mensajes == ["Polvo Brillo no está permitido en la regulación TEST"]
+
+
+def test_la_especie_prohibida_tambien() -> None:
+    prohibe_garchomp = ABIERTA.model_copy(
+        update={
+            "species": SpeciesPolicy(mode="banned", loaded=True, entries=frozenset({"garchomp"}))
+        }
+    )
+    paste = "Garchomp @ Life Orb\nLevel: 50\n- Earthquake"
+    informe = validate_team(equipo(paste), prohibe_garchomp, dex=DEX, names=NOMBRES)
+    mensajes = [v.message for v in informe.violations if v.code == "species_banned"]
+    assert mensajes == ["Colmilargo no está permitido en la regulación TEST"]

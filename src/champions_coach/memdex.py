@@ -47,6 +47,16 @@ class MemoryDex:
         por_nombre = {to_id(s.name): s.id for s in self._species.values()}
         return por_nombre.get(identificador)
 
+    def resolve_name(self, table: str, name: str) -> str | None:
+        """Solo sabe de movimientos, que es lo unico que guarda."""
+        identificador = to_id(name)
+        if table != "moves" or not identificador:
+            return None
+        if identificador in self._moves:
+            return identificador
+        por_nombre = {to_id(m.name): m.id for m in self._moves.values()}
+        return por_nombre.get(identificador)
+
     def learns(self, species_id: str, move_id: str) -> bool | None:
         learnset = self._learnsets.get(species_id)
         if learnset is None:

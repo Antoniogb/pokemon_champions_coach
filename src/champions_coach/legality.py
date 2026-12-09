@@ -22,6 +22,7 @@ from datetime import date
 from typing import Literal
 
 from champions_coach.dex import Dex
+from champions_coach.idioma import Nombres
 from champions_coach.models import PokemonSet, Team
 from champions_coach.natures import STATS
 from champions_coach.regulation import Regulation
@@ -87,6 +88,12 @@ class _Acumulador:
     violations: list[Violation] = field(default_factory=list)
     unchecked: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    names: Nombres = field(default_factory=Nombres)
+    """Para escribir los mensajes con nombres y no con identificadores.
+
+    Viaja aquí porque el acumulador ya llega a todas las comprobaciones;
+    pasarlo aparte habría sido un argumento más en nueve firmas.
+    """
 
     def add(self, violation: Violation) -> None:
         self.violations.append(violation)
@@ -97,10 +104,11 @@ class _Acumulador:
             self.unchecked.append(motivo)
 
 
-def _label(miembro: PokemonSet) -> str:
+def _label(miembro: PokemonSet, nombres: Nombres) -> str:
+    nombre = nombres.especie(miembro.species)
     if miembro.nickname:
-        return f"{miembro.nickname} ({miembro.species})"
-    return miembro.species
+        return f"{miembro.nickname} ({nombre})"
+    return nombre
 
 
 def _check_team_size(team: Team, reg: Regulation, acc: _Acumulador) -> None:
@@ -172,7 +180,7 @@ def _check_spread(miembro: PokemonSet, indice: int, reg: Regulation, acc: _Acumu
                 Violation(
                     code="sp_stat",
                     message=(
-                        f"{_label(miembro)} tiene {puntos} SP en {stat} y el máximo "
+                        f"{_label(miembro, acc.names)} tiene {puntos} SP en {stat} y el máximo "
                         f"por stat es {reg.limits.sp_stat_max}"
                     ),
                     member=indice,
@@ -185,7 +193,7 @@ def _check_spread(miembro: PokemonSet, indice: int, reg: Regulation, acc: _Acumu
             Violation(
                 code="sp_total",
                 message=(
-                    f"{_label(miembro)} reparte {total} SP y el máximo son "
+                    f"{_label(miembro, acc.names)} reparte {total} SP y el máximo son "
                     f"{reg.limits.sp_total_max} ({total - reg.limits.sp_total_max} de más)"
                 ),
                 member=indice,
@@ -202,7 +210,7 @@ def _check_moves(
             Violation(
                 code="moves_too_few",
                 message=(
-                    f"{_label(miembro)} tiene {len(miembro.moves)} movimientos y "
+                    f"{_label(miembro, acc.names)} tiene {len(miembro.moves)} movimientos y "
                     f"la regulación pide al menos {reg.limits.moves_min}"
                 ),
                 member=indice,
@@ -214,7 +222,7 @@ def _check_moves(
             Violation(
                 code="moves_too_many",
                 message=(
-                    f"{_label(miembro)} tiene {len(miembro.moves)} movimientos y "
+                    f"{_label(miembro, acc.names)} tiene {len(miembro.moves)} movimientos y "
                     f"el máximo son {reg.limits.moves_max}"
                 ),
                 member=indice,
@@ -225,7 +233,10 @@ def _check_moves(
         acc.add(
             Violation(
                 code="move_duplicated",
-                message=f"{_label(miembro)} lleva {movimiento} {len(indices)} veces",
+                message=(
+                    f"{_label(miembro, acc.names)} lleva "
+                    f"{acc.names.movimiento(movimiento)} {len(indices)} veces"
+                ),
                 member=indice,
                 species=miembro.species,
             )
@@ -239,14 +250,17 @@ def _check_moves(
         aprende = dex.learns(miembro.species, movimiento)
         if aprende is None:
             acc.pending(
-                f"no hay learnset de {miembro.species}: "
+                f"no hay learnset de {acc.names.especie(miembro.species)}: "
                 "no se ha comprobado que aprenda sus movimientos"
             )
         elif not aprende:
             acc.add(
                 Violation(
                     code="move_not_learned",
-                    message=f"{_label(miembro)} no aprende {movimiento}",
+                    message=(
+                        f"{_label(miembro, acc.names)} no aprende "
+                        f"{acc.names.movimiento(movimiento)}"
+                    ),
                     member=indice,
                     species=miembro.species,
                 )
@@ -286,7 +300,7 @@ def _check_species(
         acc.add(
             Violation(
                 code="species_unknown",
-                message=_sin_roster(miembro.species, reg, roster),
+                message=_sin_roster(acc.names.especie(miembro.species), reg, roster),
                 member=indice,
                 species=miembro.species,
             )
@@ -307,7 +321,10 @@ def _check_species(
         acc.add(
             Violation(
                 code="species_banned",
-                message=f"{miembro.species} no está permitido en la regulación {reg.id}",
+                message=(
+                    f"{acc.names.especie(miembro.species)} no está permitido "
+                    f"en la regulación {reg.id}"
+                ),
                 member=indice,
                 species=miembro.species,
             )
@@ -352,7 +369,10 @@ def _check_item(
         acc.add(
             Violation(
                 code="item_banned",
-                message=f"{miembro.item} no está permitido en la regulación {reg.id}",
+                message=(
+                    f"{acc.names.objeto(miembro.item or '')} no está permitido "
+                    f"en la regulación {reg.id}"
+                ),
                 member=indice,
                 species=miembro.species,
             )
@@ -365,7 +385,7 @@ def _check_level(miembro: PokemonSet, indice: int, reg: Regulation, acc: _Acumul
             Violation(
                 code="level",
                 message=(
-                    f"{_label(miembro)} está a nivel {miembro.level} y en "
+                    f"{_label(miembro, acc.names)} está a nivel {miembro.level} y en "
                     f"{reg.id} se juega a nivel {reg.level}"
                 ),
                 member=indice,
@@ -381,6 +401,7 @@ def validate_team(
     dex: Dex | None = None,
     today: date | None = None,
     roster_regulation: str | None = None,
+    names: Nombres | None = None,
 ) -> LegalityReport:
     """Comprueba un equipo contra una regulación. RF-04.
 
@@ -391,7 +412,7 @@ def validate_team(
     Nunca lanza una excepción por un equipo malo: eso es un informe, no un
     error de programa.
     """
-    acc = _Acumulador()
+    acc = _Acumulador(names=names if names is not None else Nombres())
 
     if today is not None and regulation.expired_on(today):
         acc.notes.append(
