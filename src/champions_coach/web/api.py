@@ -51,6 +51,7 @@ CAPACIDADES = (
     "rivals",
     "preview-leads",
     "team-guide",
+    "learners",
 )
 """Lo que esta API sabe hacer, para que la página pueda comprobarlo al abrir.
 
@@ -232,6 +233,22 @@ class DexOut(BaseModel):
     limits: dict[str, int]
     formula: FormulaOut
     features: tuple[str, ...] = CAPACIDADES
+
+
+class LearnersOut(BaseModel):
+    """Quién aprende un movimiento. La pregunta al revés del learnset."""
+
+    model_config = ConfigDict(frozen=True)
+
+    move: str
+    """El identificador al que se ha resuelto lo que se pidió."""
+
+    move_name: str
+    species: tuple[str, ...]
+    """Identificadores, de más jugado a menos. La página ya tiene la ficha
+    de cada especie del `/api/dex`, así que mandarlas enteras sería
+    repetir 377 fichas para filtrar una tabla que ya está pintada.
+    """
 
 
 class TeamIn(ConIdioma):
@@ -953,6 +970,25 @@ def get_app(config: Config | None = None) -> FastAPI:
             abilities=tasas["ability"],
             natures=naturalezas,
             spreads_seen=vistos,
+        )
+
+    @app.get("/api/learners/{movimiento}")
+    async def quien_lo_aprende(movimiento: str, idioma: Idioma = POR_DEFECTO) -> LearnersOut:
+        """Qué especies aprenden ese movimiento.
+
+        `movimiento` vale como identificador o como nombre escrito, en
+        español o en inglés: `fakeout`, `Fake Out` y `Sorpresa` son el
+        mismo sitio. Lo resuelve el dex, que es quien tiene las dos
+        listas de nombres.
+        """
+        resuelto = dex.resolve_name("moves", movimiento)
+        if resuelto is None:
+            raise HTTPException(status_code=404, detail=f"no conozco el movimiento {movimiento!r}")
+        nombres = dex.display_names("moves", idioma)
+        return LearnersOut(
+            move=resuelto,
+            move_name=nombres.get(resuelto, resuelto),
+            species=dex.learners(resuelto),
         )
 
     @app.get("/api/species/{species_id}/common-set")

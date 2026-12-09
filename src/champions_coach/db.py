@@ -220,6 +220,29 @@ class SqliteDex:
             )
         ]
 
+    def learners(self, move_id: str) -> tuple[str, ...]:
+        """Qué especies aprenden ese movimiento, ordenadas por uso.
+
+        La pregunta al revés de `learns`: no "¿este lo aprende?" sino "¿quién
+        lo aprende?". Hace falta para buscar un Pokémon por lo que sabe hacer
+        —«quiero uno con Sorpresa pero no sé cuál»— que es como se monta un
+        equipo de verdad: primero el papel, después el nombre.
+
+        El orden es el del uso en el meta y luego el alfabético, el mismo que
+        el selector de especies, para que arriba salga lo que se juega.
+        """
+        return tuple(
+            str(fila[0])
+            for fila in self._conn.execute(
+                "SELECT l.species_id FROM learnsets l "
+                "LEFT JOIN usage u ON u.species_id = l.species_id "
+                "JOIN species s ON s.id = l.species_id "
+                "WHERE l.move_id = ? "
+                "ORDER BY COALESCE(u.usage, -1) DESC, s.name",
+                (move_id,),
+            )
+        )
+
     def move_learn_counts(self) -> dict[str, int]:
         """Cuántas especies legales aprenden cada movimiento.
 

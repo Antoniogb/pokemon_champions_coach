@@ -408,7 +408,9 @@ def test_el_dex_declara_lo_que_la_api_sabe_hacer(cliente: TestClient) -> None:
     rival y un servidor de antes contestaba con el meta, sin error ninguno.
     """
     declaradas = set(cliente.get("/api/dex").json()["features"])
-    assert {"rivals", "preview-leads", "team-guide"} <= declaradas
+    assert {"rivals", "preview-leads", "team-guide", "learners"} <= declaradas
+
+    assert cliente.get("/api/learners/fakeout").status_code == 200
 
     # Y cada capacidad declarada tiene que ser verdad, no una promesa.
     equipo = {"regulation": "M-C", "members": [{"species": "garchomp"}]}
@@ -1293,3 +1295,40 @@ def test_el_dex_trae_el_nombre_de_todos_los_movimientos(cliente: TestClient) -> 
     assert datos["move_names"]["knockoff"] == "Desarme"
     assert len(datos["move_names"]) > 400
     assert cliente.get("/api/dex").json()["move_names"]["knockoff"] == "Knock Off"
+
+
+# --- Buscar un Pokémon por lo que sabe hacer -------------------------------
+
+
+def test_quien_aprende_un_movimiento(cliente: TestClient) -> None:
+    datos = cliente.get("/api/learners/fakeout").json()
+    assert datos["move"] == "fakeout"
+    assert datos["move_name"] == "Fake Out"
+    assert "incineroar" in datos["species"]
+
+
+def test_quien_lo_aprende_entiende_el_nombre_escrito(cliente: TestClient) -> None:
+    """«Sorpresa», «Fake Out» y `fakeout` son la misma pregunta."""
+    por_id = cliente.get("/api/learners/fakeout").json()["species"]
+    for escrito in ("Fake Out", "Sorpresa", "sorpresa"):
+        assert cliente.get(f"/api/learners/{escrito}").json()["species"] == por_id
+
+
+def test_quien_lo_aprende_traduce_el_nombre(cliente: TestClient) -> None:
+    datos = cliente.get("/api/learners/fakeout?idioma=es").json()
+    assert datos["move"] == "fakeout"
+    assert datos["move_name"] == "Sorpresa"
+
+
+def test_quien_lo_aprende_de_un_movimiento_que_no_existe(cliente: TestClient) -> None:
+    respuesta = cliente.get("/api/learners/supercañonazo")
+    assert respuesta.status_code == 404
+
+
+def test_quien_lo_aprende_manda_delante_lo_que_se_juega(cliente: TestClient) -> None:
+    """Para elegir, lo primero que se ve tiene que ser lo que de verdad se usa."""
+    especies = cliente.get("/api/learners/fakeout").json()["species"]
+    usados = {e["id"]: e["usage"] or 0 for e in cliente.get("/api/dex").json()["species"]}
+    primeros = [usados[e] for e in especies[:3]]
+    assert primeros == sorted(primeros, reverse=True)
+    assert primeros[0] > 0

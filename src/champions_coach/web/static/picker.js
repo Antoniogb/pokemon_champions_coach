@@ -32,9 +32,16 @@ function normalizaTexto(texto) {
  *               falta; el CSS decide cuándo se ve.
  * `tipos`     : los 18 tipos, o null para no pintar la barra.
  * `categorias`: físico/especial/estado, o null.
+ * `extras`    : filtros propios del que llama, o null. Es una función que
+ *               recibe `repinta` y devuelve `{nodos, pasa}`: los controles
+ *               que van en su propia barra y el predicado que se suma a
+ *               los de aquí. Existe porque filtrar por lo que un Pokémon
+ *               **sabe hacer** no se puede resolver con los datos de la
+ *               fila: el learnset no viaja en ella.
  */
 function abreSelector({
   titulo, columnas, filas, tipos = null, categorias = null, valor = null, alElegir,
+  extras = null,
 }) {
   const dlg = document.createElement("dialog");
   dlg.className = "selector";
@@ -101,6 +108,18 @@ function abreSelector({
     dlg.append(barra);
   }
 
+  let pasaExtra = () => true;
+  if (extras) {
+    const barra = document.createElement("div");
+    barra.className = "selector-filtros propios";
+    // `pinta` está declarada más abajo: la flecha la llama cuando toca, no
+    // ahora, así que el hoisting de la función la tiene lista a tiempo.
+    const api = extras(() => pinta());
+    if (api.pasa) pasaExtra = api.pasa;
+    barra.append(...api.nodos);
+    dlg.append(barra);
+  }
+
   const envoltorio = document.createElement("div");
   envoltorio.className = "selector-tabla";
   const tabla = document.createElement("table");
@@ -143,6 +162,7 @@ function abreSelector({
     visibles = filas.filter((f) => {
       if (filtroTipo && !(f.tipos || []).includes(filtroTipo)) return false;
       if (filtroCat && f.categoria !== filtroCat) return false;
+      if (!pasaExtra(f)) return false;
       if (!clave) return true;
       return normalizaTexto(f.name).includes(clave) || f.id.includes(clave);
     });

@@ -394,6 +394,13 @@ dialog textarea {
 }
 .selector-filtros.categorias { gap: 0.4rem; }
 .selector-filtros .categoria { flex: 0 0 auto; padding: 0.22rem 0.8rem; cursor: pointer; }
+
+/* Los filtros propios del selector de Pokémon: buscar por lo que sabe hacer.
+   Dos combos que se reparten la fila y bajan uno debajo del otro cuando no
+   caben, que en un móvil es siempre. */
+.selector-filtros.propios { gap: 0.5rem; }
+.selector-filtros.propios .combo { flex: 1 1 12rem; min-width: 0; }
+.selector-filtros.propios .combo-lista { min-width: 0; }
 .selector-tabla { flex: 1; overflow: auto; }
 .selector table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 .selector thead th {
@@ -912,6 +919,11 @@ main > * { min-width: 0; }
   /* El desplegable del buscador pedía 330 px sí o sí; en una pantalla de
      360 se salía por la derecha. Que se quede en lo que mida su campo. */
   .combo-lista { min-width: 0; }
+
+  /* Los dos filtros del selector, en una fila en vez de dos: en el diálogo
+     cada fila que se añade arriba es una fila menos de lista. */
+  .selector-filtros.propios .combo { flex: 1 1 0; }
+  .selector-filtros.propios input { font-size: 0.82rem; }
 
   /* Las tablas del cruce de daño no caben por unos 50 px y se llevaban la
      página entera de lado. Se aprietan, y si aun así no caben rueda la

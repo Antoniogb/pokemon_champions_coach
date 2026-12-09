@@ -186,3 +186,30 @@ def test_resolve_species_entiende_el_espanol(tmp_path: Path) -> None:
     with dex_bilingue(tmp_path) as d:
         assert d.resolve_species("Colmilargo") == "garchomp"
         assert d.resolve_species("Garchomp") == "garchomp"
+
+
+# --- Quién aprende qué ----------------------------------------------------
+
+
+def test_learners(tmp_path: Path) -> None:
+    with dex(tmp_path) as d:
+        assert d.learners("splash") == ("incineroar",)
+        assert set(d.learners("protect")) == {"garchomp", "incineroar"}
+
+
+def test_learners_de_algo_que_no_aprende_nadie(tmp_path: Path) -> None:
+    """Vacío, no un error: la pregunta es legítima y la respuesta es «nadie»."""
+    with dex(tmp_path) as d:
+        assert d.learners("inventado") == ()
+
+
+def test_learners_pone_delante_lo_que_se_juega(tmp_path: Path) -> None:
+    ruta = construir(tmp_path)
+    with sqlite3.connect(ruta) as conexion:
+        conexion.execute(
+            "INSERT INTO usage (species_id, name, rank, usage, weight) "
+            "VALUES ('incineroar', 'Incineroar', 1, 31.3, 1.0)"
+        )
+    with SqliteDex(ruta) as d:
+        # Alfabéticamente iría primero Garchomp; manda el uso.
+        assert d.learners("protect") == ("incineroar", "garchomp")

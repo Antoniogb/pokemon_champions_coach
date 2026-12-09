@@ -983,7 +983,7 @@ const CAMPOS_DEX = [
  * servidor de la sesión anterior devolvía el meta, sin error por ningún
  * lado. Esta lista va contra `CAPACIDADES` de `api.py`.
  */
-const CAPACIDADES = ["rivals", "preview-leads", "team-guide"];
+const CAPACIDADES = ["rivals", "preview-leads", "team-guide", "learners"];
 
 function avisaDeServidorViejo(faltan) {
   const aviso = el("div", "desfasado");
@@ -1290,11 +1290,99 @@ function topeDe(miembro, stat) {
  * Agrupada en "Meta" y "El resto": las que alguien ha jugado primero, el
  * resto detrás. Ninguna se esconde; las 345 siguen ahí.
  */
+const cacheAprenden = new Map();
+
+/**
+ * Quiénes aprenden un movimiento, como conjunto de identificadores.
+ *
+ * Va al servidor porque el learnset no está aquí: son 23.000 parejas y
+ * mandarlas con el dex para filtrar una tabla sería cargar medio mega en
+ * cada visita. Se cachea, que la respuesta no cambia mientras la página
+ * esté abierta.
+ *
+ * `null` si no se ha podido preguntar: entonces no se filtra, y el
+ * contador de la cabecera lo delata porque sigue diciendo 377.
+ */
+async function quienAprende(movimiento) {
+  if (cacheAprenden.has(movimiento)) return cacheAprenden.get(movimiento);
+  try {
+    const r = await fetch(urlConIdioma(`/api/learners/${encodeURIComponent(movimiento)}`));
+    if (!r.ok) return null;
+    const datos = await r.json();
+    const conjunto = new Set(datos.species);
+    cacheAprenden.set(movimiento, conjunto);
+    return conjunto;
+  } catch {
+    return null;
+  }
+}
+
+/** Id -> nombre de todas las habilidades del roster, sin repetir. */
+function habilidadesDelRoster() {
+  const vistas = new Map();
+  for (const e of estado.dex.species) {
+    e.abilities.forEach((id, i) => {
+      if (!vistas.has(id)) vistas.set(id, (e.ability_names || e.abilities)[i] || id);
+    });
+  }
+  return [...vistas].map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, "es"));
+}
+
+/**
+ * Buscar un Pokémon por lo que sabe hacer, no por cómo se llama.
+ *
+ * Un equipo no se monta pensando «quiero a Incineroar», se monta pensando
+ * «quiero algo con Sorpresa». El nombre es el final de la búsqueda, no el
+ * principio, y hasta ahora el selector solo dejaba empezar por ahí.
+ *
+ * La habilidad se filtra aquí mismo: ya viene en la ficha de cada especie.
+ * El movimiento hay que preguntarlo.
+ */
+function filtrosDeEspecie(repinta) {
+  let aprenden = null;    // Set de ids, o null = sin filtro
+  let habilidad = null;   // id, o null
+
+  const movimientos = [...estado.nombresMov]
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, "es"));
+
+  const comboMov = creaCombo({
+    opciones: movimientos,
+    valor: null,
+    vacio: "Que aprenda…",
+    alElegir: async (v) => {
+      aprenden = v ? await quienAprende(v) : null;
+      repinta();
+    },
+  });
+
+  const comboHab = creaCombo({
+    opciones: habilidadesDelRoster(),
+    valor: null,
+    vacio: "Con la habilidad…",
+    alElegir: (v) => {
+      habilidad = v || null;
+      repinta();
+    },
+  });
+
+  return {
+    nodos: [comboMov, comboHab],
+    pasa: (f) => {
+      if (aprenden && !aprenden.has(f.id)) return false;
+      if (habilidad && !(f.abilities || []).includes(habilidad)) return false;
+      return true;
+    },
+  };
+}
+
 function abreSelectorEspecie(valor, alElegir) {
   const filas = estado.dex.species.map((e) => ({
     id: e.id,
     name: e.name,
     tipos: e.types,
+    abilities: e.abilities,
     grupo: e.usage ? "Meta" : "El resto",
     celdas: () => {
       const tdNombre = celda();
@@ -1326,6 +1414,7 @@ function abreSelectorEspecie(valor, alElegir) {
 
   abreSelector({
     titulo: "Pokémon",
+    extras: filtrosDeEspecie,
     columnas: [
       { titulo: "Nombre" },
       { titulo: "Tipos" },
